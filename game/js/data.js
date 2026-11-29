@@ -9,6 +9,7 @@ const TYPES = {
   electric: { name: 'ไฟฟ้า', color: '#c99a10' },
   rock:     { name: 'หิน',    color: '#8a745f' },
   ghost:    { name: 'ผี',     color: '#8560b8' },
+  wind:     { name: 'ลม',     color: '#3fa9bf' },
   // the legendary monster's own type: outside the match-up table, so it is left out of it
   legend:   { name: 'ตำนาน', color: '#c08a12', hidden: true },
 };
@@ -18,12 +19,14 @@ const STRONG = 1.5, WEAK = 0.67;
 // Every type is weak to at least one other:
 //   fire <- water, rock      water <- leaf, electric    leaf <- fire
 //   electric <- rock         rock <- water, leaf        ghost <- ghost, fire
-//   normal <- rock
+//   normal <- rock           wind <- electric
+// Wind blows leaves away and fans out small fires, but cannot move rock or outrun lightning.
 const TYPE_CHART = {
   fire:     { leaf: STRONG, ghost: STRONG, water: WEAK, rock: WEAK, fire: WEAK },
+  wind:     { leaf: STRONG, fire: STRONG, rock: WEAK, electric: WEAK, wind: WEAK },
   water:    { fire: STRONG, rock: STRONG, leaf: WEAK, water: WEAK },
-  leaf:     { water: STRONG, rock: STRONG, fire: WEAK, leaf: WEAK },
-  electric: { water: STRONG, leaf: WEAK, rock: WEAK, electric: WEAK },
+  leaf:     { water: STRONG, rock: STRONG, fire: WEAK, leaf: WEAK, wind: WEAK },
+  electric: { water: STRONG, wind: STRONG, leaf: WEAK, rock: WEAK, electric: WEAK },
   rock:     { fire: STRONG, electric: STRONG, normal: STRONG, leaf: WEAK, rock: WEAK },
   ghost:    { ghost: STRONG, normal: WEAK },
   normal:   { rock: WEAK, ghost: WEAK },
@@ -116,6 +119,11 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // wind moves (the wind swiftlet line)
+  breeze:        { name: 'ลมโชย',          type: 'wind',     power: 45 },
+  wind_slash:    { name: 'ใบมีดลม',         type: 'wind',     power: 65 },
+  whirlwind:     { name: 'ลมหมุนวน',        type: 'wind',     power: 80 },
+  storm_wing:    { name: 'ปีกวายุ',          type: 'wind',     power: 90 },
   // strongest move of each final evolution
   inferno_horn:   { name: 'เขาเพลิงผลาญ',    type: 'fire',     power: 85 },
   tidal_spiral:   { name: 'เกลียวคลื่นยักษ์', type: 'water',    power: 85 },
@@ -341,6 +349,16 @@ SPECIES.legend = { name: 'คชานภา', type: 'legend', img: 'legend_sky_
                    hp: 255, atk: 255, def: 255, spd: 255, moves: [[1, 'tackle']] };
 const LEGEND_AFTER = 3;
 
+// ---- The wind swiftlet (stage 6 onward): a small hovering swiftlet that grows into a
+// wind spirit bird. Uncommon: one evolution at Lv.30.
+SPECIES.swift = { name: 'นางแอ่นลม', type: 'wind', img: 'wild_wind_swift',
+                  hp: 52, atk: 62, def: 46, spd: 82,
+                  moves: [[1, 'tackle'], [1, 'breeze'], [12, 'peck'], [22, 'wind_slash']],
+                  evolve: { level: 30, to: 'swift2' } };
+SPECIES.swift2 = { name: 'วายุปักษา', type: 'wind', img: 'wild_wind_swift_evo1',
+                   hp: 70, atk: 84, def: 60, spd: 98,
+                   moves: [[1, 'tackle'], [1, 'breeze'], [12, 'peck'], [22, 'wind_slash'], [30, 'whirlwind'], [36, 'storm_wing']] };
+
 // ---- Rarity. Rarer monsters turn up less often in the grass (enc multiplies their weight in
 // the encounter tables) and evolve on harder terms.
 const RARITY = {
@@ -368,6 +386,7 @@ const FAMILY = {
   kite: ['rare', [20, 'stone_rock']], durian: ['rare', [20, 'stone_rock']],
   betta: ['common', [20]], hyacinth: ['common', [20]],
   firefly: ['uncommon', [30]], kingfisher: ['uncommon', [30]],
+  swift: ['uncommon', [30]],
   krathong: ['rare', [20, 'stone_water']],
 };
 for (const [first, [rarity, ...steps]] of Object.entries(FAMILY)) {
@@ -457,15 +476,15 @@ const ENCOUNTERS = {
                                        ['durian2', 10], ['krathong2', 8], ['gecko2', 8], ['beetle2', 8],
                                        ['tortoise3', 4], ['moth3', 4], ['beetle3', 4]] },
   // Doi Mok Yen (stage 6): tea terraces, then the misty pine forest; mostly evolved forms
-  route_k: { levels: [24, 27], table: [['gecko2', 14], ['firefly2', 12], ['kite2', 12], ['bat2', 12], ['durian2', 10],
+  route_k: { levels: [24, 27], table: [['swift', 12], ['gecko2', 14], ['firefly2', 12], ['kite2', 12], ['bat2', 12], ['durian2', 10],
                                        ['hyacinth2', 10], ['rooster2', 10], ['snail2', 10], ['beetle2', 8]] },
-  route_l: { levels: [26, 30], table: [['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
+  route_l: { levels: [26, 30], table: [['swift', 10], ['swift2', 3], ['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
                                        ['kingfisher2', 10], ['buffalo2', 10], ['krathong2', 8],
                                        ['beetle3', 5], ['moth3', 5], ['tortoise3', 5]] },
   // Ao Dao Thale (stage 7): the four sea monsters, with some evolved forms
-  route_m: { levels: [28, 31], table: [['jelly', 16], ['hermit', 16], ['conch', 10], ['dugong', 6], ['crab2', 10],
+  route_m: { levels: [28, 31], table: [['swift', 8], ['jelly', 16], ['hermit', 16], ['conch', 10], ['dugong', 6], ['crab2', 10],
                                        ['duck2', 10], ['betta2', 10], ['kingfisher2', 8], ['tortoise2', 6], ['narwhal2', 4]] },
-  route_n: { levels: [30, 33], table: [['hermit', 14], ['jelly', 14], ['conch', 12], ['dugong', 8], ['krathong2', 8],
+  route_n: { levels: [30, 33], table: [['swift2', 6], ['hermit', 14], ['jelly', 14], ['conch', 12], ['dugong', 8], ['krathong2', 8],
                                        ['kite2', 8], ['buffalo2', 8], ['tortoise3', 5], ['moth3', 5], ['beetle3', 4],
                                        ['narwhal3', 4]] },
 };

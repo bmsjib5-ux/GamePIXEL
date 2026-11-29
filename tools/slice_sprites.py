@@ -329,7 +329,8 @@ for src, names in [
         ("monsters_new_c", ["wild_water_betta", "wild_ghost_krathong", "wild_electric_firefly",
                             "wild_leaf_hyacinth", "wild_fire_kingfisher"]),
         ("monsters_new_d", ["wild_water_dugong", "wild_electric_jelly", "wild_ghost_conch",
-                            "wild_rock_hermit"])]:
+                            "wild_rock_hermit"]),
+        ("monsters_new_e", ["wild_wind_swift"])]:
     if not os.path.exists(os.path.join(SRC, src + ".png")):
         continue
     new_strips.append(lineup(src + ".png", names, 64, 64, "monsters", src[9:] + "_64x64.png", 24))
@@ -347,7 +348,8 @@ BASE_NAMES = {"starters": ["starter_fire_lamb", "starter_water_narwhal", "starte
               "new_b": ["wild_electric_gecko", "wild_rock_snail", "wild_ghost_kite",
                         "wild_normal_rooster", "wild_normal_buffalo"],
               "new_c": ["wild_water_betta", "wild_ghost_krathong", "wild_electric_firefly",
-                        "wild_leaf_hyacinth", "wild_fire_kingfisher"]}
+                        "wild_leaf_hyacinth", "wild_fire_kingfisher"],
+              "new_e": ["wild_wind_swift"]}
 EVO_CELL = {"evo1": 72, "evo2": 80}
 for group, base in BASE_NAMES.items():
     for stage, cell in EVO_CELL.items():

@@ -2607,6 +2607,20 @@
           if (puff < 1) for (let d = 0; d < 3; d++) dot(x + (d - 1) * 12 * puff, fx.y + 28 - puff * 10, 6, '#d8cdbb');
         }
       }
+    } else if (fx.type === 'wind') {                // gusts swirling around the target, then a burst outward
+      for (let k = 0; k < 3; k++) {
+        const r0 = 22 + k * 14, spin = t * (6 + k) + k * 2.1;
+        for (let j = 0; j < 10 * n; j++) {
+          const a = spin + j * 0.32, r = r0 + Math.sin(t * 8 + j) * 4 + (t > 0.6 ? (t - 0.6) * 120 : 0);
+          if (t > 0.6 && j % 2) continue;
+          dot(fx.x + Math.cos(a) * r * 1.3, fx.y + Math.sin(a) * r * 0.55 - k * 10, j % 3 ? 6 : 8, pick(['#ffffff', '#c9f1f6', '#7fd6e2', '#3fa9bf'], j + k));
+        }
+      }
+      for (let i = 0; i < 8 * n; i++) {
+        const life = (t * 1.4 + rnd(i, 1)) % 1;
+        dot(fx.x - 70 + life * 140, fx.y - 50 + rnd(i, 2) * 90, 6, i % 2 ? '#ffffff' : '#c9f1f6');
+        dot(fx.x - 64 + life * 140, fx.y - 50 + rnd(i, 2) * 90, 4, '#ffffff');
+      }
     } else if (fx.type === 'ghost') {               // a dark core with wisps spiralling inward
       const pulse = 14 + Math.round(Math.sin(t * 16) * 4) + Math.round(t * 16);
       dot(fx.x, fx.y, pulse + 6, '#3a2760'); dot(fx.x, fx.y, pulse, '#5b3f8a'); dot(fx.x, fx.y, Math.max(4, pulse - 10), '#c9a8ff');
@@ -2797,8 +2811,8 @@
     text('ตารางแพ้ธาตุ', 40, 33, 14, '#2b2420', 'left', true);
     text('ท่าที่ได้เปรียบแรงขึ้น 1.5 เท่า  ท่าที่เสียเปรียบเหลือ 2 ใน 3', 444, 33, 10, '#5a5048', 'right');
     Object.keys(TYPES).filter((t) => !TYPES[t].hidden).forEach((type, i) => {
-      const y = 62 + i * 34, links = typeLinks(type);
-      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 19, 416, 30, 4); ctx.fill(); }
+      const y = 60 + i * 29, links = typeLinks(type);
+      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 17, 416, 27, 4); ctx.fill(); }
       badge(type, 42, y);
       text('ชนะทาง', 96, y + 1, 11, '#2f8a3a', 'left', true);
       badges(links.beats, 142, y);
