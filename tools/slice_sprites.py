@@ -178,7 +178,7 @@ def walk_sheet(src, prefix, folder, colors=32):
 sheet = walk_sheet("hero_walk_sheet.png", "hero", "hero")
 npc_walks = []
 for who in ["researcher", "rival", "shopkeeper", "healer", "gym_leader", "gym_hiker", "gym_kid",
-            "gym2_leader", "gym2_rower", "gym2_swimmer", "gym3_leader", "gym3_picker", "gym3_climber", "loykrathong"]:
+            "gym2_leader", "gym2_rower", "gym2_swimmer", "gym3_leader", "gym3_picker", "gym3_climber", "loykrathong", "christmas"]:
     if os.path.exists(os.path.join(SRC, f"npc_{who}_walk_sheet.png")):
         npc_walks.append(walk_sheet(f"npc_{who}_walk_sheet.png", f"npc_{who}", f"npc_{who}"))
 
@@ -330,7 +330,8 @@ for src, names in [
                             "wild_leaf_hyacinth", "wild_fire_kingfisher"]),
         ("monsters_new_d", ["wild_water_dugong", "wild_electric_jelly", "wild_ghost_conch",
                             "wild_rock_hermit"]),
-        ("monsters_new_e", ["wild_wind_swift"])]:
+        ("monsters_new_e", ["wild_wind_swift"]),
+        ("monsters_new_f", ["wild_ice_fawn"])]:
     if not os.path.exists(os.path.join(SRC, src + ".png")):
         continue
     new_strips.append(lineup(src + ".png", names, 64, 64, "monsters", src[9:] + "_64x64.png", 24))
@@ -349,7 +350,8 @@ BASE_NAMES = {"starters": ["starter_fire_lamb", "starter_water_narwhal", "starte
                         "wild_normal_rooster", "wild_normal_buffalo"],
               "new_c": ["wild_water_betta", "wild_ghost_krathong", "wild_electric_firefly",
                         "wild_leaf_hyacinth", "wild_fire_kingfisher"],
-              "new_e": ["wild_wind_swift"]}
+              "new_e": ["wild_wind_swift"],
+              "new_f": ["wild_ice_fawn"]}
 EVO_CELL = {"evo1": 72, "evo2": 80}
 for group, base in BASE_NAMES.items():
     for stage, cell in EVO_CELL.items():

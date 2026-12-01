@@ -76,7 +76,7 @@
       'chars/npc_shopkeeper', 'chars/npc_healer', 'chars/rival_large',
       'chars/npc_gym_leader', 'chars/npc_gym_hiker', 'chars/npc_gym_kid',
       'chars/npc_gym2_leader', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
-      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong'];
+      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong', 'chars/npc_christmas'];
     for (const n of Object.keys(SPRITE_META.objects)) names.push('objects/' + n);
     for (const n of Object.keys(SPRITE_META.buildings)) names.push('buildings/' + n);
     for (const n of Object.keys(SPRITE_META.furniture)) names.push('furniture/' + n);
@@ -529,6 +529,7 @@
         g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h);
         g.fillRect(0, h - 3, exitCol * TS, 3); g.fillRect((exitCol + 1) * TS, h - 3, w - (exitCol + 1) * TS, 3);
       }
+      if (XM.on && !MAP.indoor) snowOnGround(g, MAP);     // Christmas: a white blanket on the grass
       groundCache[MAP.id] = cv;
     }
     groundCanvas = groundCache[MAP.id];
@@ -631,7 +632,8 @@
     const list = [];
     for (const t of MAP.things) {
       if (t.x + t.w < camX || t.x > camX + VW || t.y + t.h < camY || t.y > camY + VH) continue;
-      list.push({ sortY: t.sortY, draw: () => b.drawImage(IMG[t.img], t.x - camX, t.y - camY) });
+      const im = XM.on && !MAP.indoor && t.sortY ? snowy(t.img) : IMG[t.img];      // snow on roofs and trees
+      list.push({ sortY: t.sortY, draw: () => b.drawImage(im, t.x - camX, t.y - camY) });
     }
     for (const n of npcs) {
       list.push({ sortY: (n.r + 1) * TS - 1, draw: () => b.drawImage(IMG[n.sheet], 0, DIRS[n.dir][2] * 48, 32, 48,
@@ -642,7 +644,178 @@
       Math.round(px) - camX, Math.round(py) + TS - 48 - camY, 32, 48) });
     list.sort((a, c) => a.sortY - c.sortY);
     for (const e of list) e.draw();
+    if (!MAP.indoor) dayNight(camX, camY, px, py);
     if (LK.on && !MAP.indoor) festivalWorld(camX, camY);
+    if (XM.on && !MAP.indoor) christmasWorld(camX, camY);
+  }
+
+  // ---- Day and night, from the device's own clock ("?time=day|dusk|night" to test).
+  // Dusk from 17:00, full night 20:00 - 04:00, dawn until 07:00. At night lamp posts
+  // (and a little light around the hero) shine through the dark, and ghosts roam more.
+  const TIME_TEST = { day: 12, dusk: 18, night: 23, dawn: 5.5 }[new URLSearchParams(location.search).get('time')];
+  function hourNow() { const d = new Date(); return TIME_TEST !== undefined ? TIME_TEST : d.getHours() + d.getMinutes() / 60; }
+  function nightLevel() {             // 0 = full day, 1 = full night
+    const h = hourNow();
+    if (h >= 7 && h < 17) return 0;
+    if (h >= 17 && h < 20) return (h - 17) / 3;
+    if (h >= 4 && h < 7) return 1 - (h - 4) / 3;
+    return 1;
+  }
+  const isNight = () => nightLevel() >= 0.5;
+  const shade = document.createElement('canvas');
+  const sc = shade.getContext('2d');
+  function dayNight(camX, camY, px, py) {
+    const n = nightLevel(), h = hourNow();
+    const dusk = h >= 16.5 && h < 20 ? Math.sin(Math.min(1, (h - 16.5) / 3) * Math.PI) : 0;
+    if (dusk > 0) { b.fillStyle = 'rgba(255,140,80,' + (0.18 * dusk) + ')'; b.fillRect(0, 0, VW, VH); }
+    if (n <= 0) return;
+    if (shade.width !== VW || shade.height !== VH) { shade.width = VW; shade.height = VH; }
+    sc.globalCompositeOperation = 'source-over';
+    sc.clearRect(0, 0, VW, VH);
+    sc.fillStyle = 'rgba(12,18,58,' + (0.55 * n) + ')';
+    sc.fillRect(0, 0, VW, VH);
+    // lights cut holes in the dark
+    const lights = [[Math.round(px) - camX + 16, Math.round(py) - camY + 8, 34]];
+    for (const t of MAP.things) {
+      if (t.img === 'objects/lamp_post') lights.push([t.x - camX + t.w / 2, t.y - camY + 14, 62]);
+    }
+    if (XM.on && MAP.id === 'village') lights.push([CHRISTMAS.tree[0] * TS + 16 - camX, CHRISTMAS.tree[1] * TS - camY, 70]);
+    sc.globalCompositeOperation = 'destination-out';
+    for (const [x, y, r] of lights) {
+      if (x < -r || x > VW + r || y < -r || y > VH + r) continue;
+      const g = sc.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      sc.fillStyle = g; sc.beginPath(); sc.arc(x, y, r, 0, Math.PI * 2); sc.fill();
+    }
+    b.drawImage(shade, 0, 0);
+    // and a warm glow around each lamp
+    b.save(); b.globalCompositeOperation = 'lighter';
+    for (const [x, y, r] of lights.slice(1)) {
+      if (x < -r || x > VW + r || y < -r || y > VH + r) continue;
+      const g = b.createRadialGradient(x, y, 0, x, y, r * 0.6);
+      g.addColorStop(0, 'rgba(255,190,90,' + (0.35 * n) + ')'); g.addColorStop(1, 'rgba(255,190,90,0)');
+      b.fillStyle = g; b.beginPath(); b.arc(x, y, r * 0.6, 0, Math.PI * 2); b.fill();
+    }
+    b.restore();
+  }
+
+  // ---- Christmas snow lying on the land: patches over the grass (drawn once into the map's
+  // ground picture) and a cap of snow along the top edge of every roof, tree and fence.
+  function snowOnGround(g, m) {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) {
+      const name = m.ground[r][c] || '';
+      const grass = name.startsWith('grass'), tall = name.startsWith('tall_'), high = name === 'plateau_c';
+      if (!grass && !tall && !high) continue;
+      const x = c * TS, y = r * TS;
+      g.fillStyle = grass || high ? 'rgba(246,250,255,0.62)' : 'rgba(246,250,255,0.32)';
+      g.fillRect(x, y, TS, TS);
+      g.fillStyle = '#ffffff';                     // drifts and sparkles
+      for (let i = 0; i < (grass ? 5 : 3); i++) {
+        const w = 2 + Math.floor(rnd() * 5);
+        g.fillRect(x + Math.floor(rnd() * (TS - w)), y + Math.floor(rnd() * (TS - 2)), w, 2);
+      }
+      if (rnd() < 0.25) { g.fillStyle = '#d6e4f3'; g.fillRect(x + Math.floor(rnd() * 28), y + Math.floor(rnd() * 28), 3, 1); }
+    }
+  }
+  const snowyCache = new Map();
+  function snowy(name) {
+    if (snowyCache.has(name)) return snowyCache.get(name);
+    const src = IMG[name], w = src.width, h = src.height;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    const data = g.getImageData(0, 0, w, h), px = data.data;
+    const solid = (x, y) => y >= 0 && px[(y * w + x) * 4 + 3] > 0;
+    // a blanket over the top of the whole shape (the roof, the crown of a tree), fading out lower down
+    const D = Math.max(3, Math.round(h * 0.26));
+    for (let x = 0; x < w; x++) {
+      let y0 = 0;
+      while (y0 < h && !solid(x, y0)) y0++;
+      for (let k = 0; k < D && y0 + k < h; k++) {
+        const i = ((y0 + k) * w + x) * 4;
+        if (!px[i + 3]) continue;
+        let f = k < D * 0.45 ? 0.82 : 0.82 * (1 - (k - D * 0.45) / (D * 0.55));
+        f -= ((x * 13 + k * 7) % 9) / 9 * 0.18;               // a little uneven
+        const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+        if (lum < 55) f *= 0.25;                               // keep the dark outlines
+        if (f <= 0) continue;
+        px[i] = px[i] * (1 - f) + 246 * f; px[i + 1] = px[i + 1] * (1 - f) + 250 * f; px[i + 2] = px[i + 2] * (1 - f) + 255 * f;
+      }
+    }
+    const depth = Math.max(2, Math.min(5, Math.round(h / 40)));
+    const colors = [[255, 255, 255], [244, 249, 255], [226, 237, 250], [210, 225, 242], [210, 225, 242]];
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        if (!solid(x, y) || solid(x, y - 1)) continue;        // only surfaces with open sky above
+        // a little lumpy: the snow is a pixel thicker here and there
+        const d = depth + ((x * 7 + y * 3) % 5 === 0 ? 1 : 0);
+        for (let k = 0; k < d && solid(x, y + k); k++) {
+          const i = ((y + k) * w + x) * 4, [cr, cg, cb] = colors[Math.min(k, colors.length - 1)];
+          px[i] = cr; px[i + 1] = cg; px[i + 2] = cb;
+        }
+      }
+    }
+    g.putImageData(data, 0, 0);
+    snowyCache.set(name, cv);
+    return cv;
+  }
+
+  // ---- the Christmas look: a decorated tree, the lost presents, falling snow
+  function drawGiftBox(x, y) {
+    x = Math.round(x); y = Math.round(y);
+    b.fillStyle = 'rgba(0,0,0,0.22)'; b.fillRect(x - 10, y + 8, 20, 3);
+    b.fillStyle = '#7a1420'; b.fillRect(x - 10, y - 10, 20, 19);
+    b.fillStyle = '#d62e3a'; b.fillRect(x - 9, y - 9, 18, 17);
+    b.fillStyle = '#ff6b6b'; b.fillRect(x - 9, y - 9, 18, 2);
+    b.fillStyle = '#f5c542'; b.fillRect(x - 2, y - 9, 4, 17); b.fillRect(x - 9, y - 3, 18, 4);
+    b.fillRect(x - 7, y - 15, 5, 5); b.fillRect(x + 2, y - 15, 5, 5);
+    b.fillStyle = '#fff2a8'; b.fillRect(x - 1, y - 9, 1, 17);
+  }
+  function drawTree(px, py) {        // px = centre, py = the bottom of its cell; drawn at twice the pixel size
+    b.save(); b.translate(Math.round(px), Math.round(py)); b.scale(2, 2);
+    const x = 0, y = 0;
+    b.fillStyle = '#5a3a22'; b.fillRect(x - 3, y - 8, 6, 8);
+    const tiers = [[26, 14, 22], [20, 12, 33], [14, 10, 43]];          // [width, height, top offset]
+    for (const [w, h, off] of tiers) {
+      for (let k = 0; k < h; k++) {
+        const ww = Math.round(w * (k + 1) / h);
+        b.fillStyle = k === 0 ? '#2e7d3a' : '#1f6a2c'; b.fillRect(x - ww / 2, y - off + k, ww, 1);
+      }
+    }
+    const lights = ['#ff5a5a', '#ffd23f', '#6ad1ff', '#ff9cf0'];
+    for (let i = 0; i < 12; i++) {
+      const t = [0, 2, 4, 1, 3, 5, 0, 2, 4, 1, 3, 5][i], row = Math.floor(i / 4);
+      const lx = x - 9 + (i % 4) * 6 + row * 1 - (row === 2 ? 3 : 0), ly = y - 14 - row * 10 - (i % 2) * 2;
+      b.fillStyle = Math.floor(clock * 3 + t) % 2 ? lights[i % 4] : '#fff8d0';
+      b.fillRect(lx, ly, 2, 2);
+    }
+    b.fillStyle = Math.floor(clock * 2) % 2 ? '#ffe066' : '#fff6b0';
+    b.fillRect(x - 1, y - 49, 3, 7); b.fillRect(x - 3, y - 47, 7, 3);
+    b.restore();
+  }
+  function snowfall(w, h, n) {
+    for (let i = 0; i < n; i++) {
+      const speed = 16 + (i % 5) * 6, y = (clock * speed + i * 37) % (h + 10) - 5;
+      const x = Math.round(((i * 53 + 11) % w + Math.sin(clock * 0.9 + i) * 8 + w) % w), yy = Math.round(y);
+      const big = i % 3 === 0;
+      b.globalAlpha = 0.9;
+      b.fillStyle = '#cfe3f5';                    // a soft edge, so flakes show on light ground too
+      if (big) { b.fillRect(x - 1, yy, 5, 3); b.fillRect(x, yy - 1, 3, 5); } else b.fillRect(x - 1, yy - 1, 4, 4);
+      b.fillStyle = '#ffffff';
+      if (big) b.fillRect(x, yy, 3, 3); else b.fillRect(x, yy, 2, 2);
+    }
+    b.globalAlpha = 1;
+  }
+  function christmasWorld(camX, camY) {
+    if (MAP.id === 'village') drawTree(CHRISTMAS.tree[0] * TS + 16 - camX, (CHRISTMAS.tree[1] + 1) * TS - camY);
+    CHRISTMAS.boxes.forEach(([map, c, r], i) => {
+      if (map !== MAP.id) return;
+      if (XM.f('b' + i)) { MAP.blocked[r * MAP.w + c] = 0; return; }       // already found: nothing there now
+      drawGiftBox(c * TS + 16 - camX, r * TS + 20 - camY + Math.sin(clock * 2 + i) * 1.5);
+    });
+    b.fillStyle = 'rgba(205,228,255,0.12)'; b.fillRect(0, 0, VW, VH);    // a cold winter light
+    snowfall(VW, VH, 90);
   }
 
   // ---- the Loy Krathong look, drawn on the low-resolution picture
@@ -729,6 +902,31 @@
       return LK.f('day') !== LK.today() ? 'รับของขวัญประจำวันจากป้าบัวคำได้วันละครั้ง' : null;
     },
   };
+  // ---- Christmas (see CHRISTMAS in data.js)
+  const XM = {
+    on: christmasOn(),
+    f: (k) => G.flags[CHRISTMAS.flag + '_' + k],
+    set: (k, v) => { G.flags[CHRISTMAS.flag + '_' + k] = v; },
+    found: () => CHRISTMAS.boxes.filter((b, i) => XM.f('b' + i)).length,
+    step() {
+      if (!XM.on || !G) return null;
+      if (!XM.f('start')) return 'ไปหาลุงคริสต์ข้างต้นคริสต์มาสที่ลานกลางหมู่บ้านต้นกล้า';
+      const n = XM.found();
+      if (n < CHRISTMAS.boxes.length) {
+        const left = CHRISTMAS.boxes.filter((b, i) => !XM.f('b' + i)).map((b) => b[3]);
+        return 'ตามหากล่องของขวัญที่หายไป ' + n + '/' + CHRISTMAS.boxes.length + ' (' + left.join(', ') + ')';
+      }
+      if (!XM.f('done')) return 'นำกล่องของขวัญกลับไปให้ลุงคริสต์ที่หมู่บ้านต้นกล้า';
+      return XM.f('day') !== LK.today() ? 'รับของขวัญประจำวันจากลุงคริสต์ได้วันละครั้ง' : null;
+    },
+  };
+  // the festival line of the objective guide: whichever event is on
+  function eventStep() {
+    const lk = LK.step();
+    if (lk) return { label: 'ลอยกระทง', text: lk };
+    const xm = XM.step();
+    return xm ? { label: 'คริสต์มาส', text: xm } : null;
+  }
   function isWater(c, r) {
     const g = MAP.ground[r] && MAP.ground[r][c];
     return !!g && (g.startsWith('pond_') || g === 'water' || g === 'deep_water' || (g.startsWith('river_') && !g.startsWith('river_bridge')));
@@ -736,6 +934,48 @@
   function giveItem(id, n) { if (id === 'gold') G.gold += n; else G.bag[id] = (G.bag[id] || 0) + n; }
 
   const SCENES = {
+    async xm_santa() {
+      if (!XM.f('start')) {
+        await say('โฮ่ โฮ่ โฮ่! สุขสันต์วันคริสต์มาสนะ {ชื่อ}\nลุงชื่อลุงคริสต์ เดินทางมาแจกของขวัญทุกปีเลย');
+        await say('แต่ปีนี้ลมหนาวพัดแรงจนกล่องของขวัญปลิวหายไป ' + CHRISTMAS.boxes.length + ' กล่อง\nช่วยลุงตามหาหน่อยได้ไหม?');
+        await say('ได้ยินว่าตกอยู่แถว ' + CHRISTMAS.boxes.map((b) => b[3]).join(', ') + '\nเห็นกล่องห่อสีแดงผูกโบว์ทองก็หันหน้าเข้าหาแล้วกดตกลงนะ');
+        XM.set('start', true); AUDIO.sfx('fanfare');
+        save();
+      } else if (XM.found() >= CHRISTMAS.boxes.length && !XM.f('done')) {
+        await say('ครบทุกกล่องเลย! ขอบใจมากนะ {ชื่อ}\nเด็ก ๆ ทั่วหมู่บ้านจะได้ของขวัญกันครบแล้ว');
+        XM.set('done', true); AUDIO.sfx('fanfare');
+        G.bag.capsule_gold += 5; G.bag.potion_plus += 5; G.gold += 3000;
+        const gift = { sp: 'fawn', level: 15, exp: 15 * 15 * 15, hp: 0, nick: 'หิมะน้อย',
+                       moves: SPECIES.fawn.moves.filter(([l]) => l <= 15).map((x) => x[1]).slice(-4) };
+        const where = receiveMon(gift);
+        await say('ได้รับแคปซูลทอง 5 ลูก ยาชั้นดี 5 ขวด และเหรียญทอง 3000 ทอง!');
+        await say('และได้รับกวางหิมะน้อย "หิมะน้อย" Lv.15 เข้า' + where + '!\nมันชอบอากาศหนาว ดูแลมันดี ๆ นะ');
+        save();
+      } else if (!XM.f('done')) {
+        await say('ยังขาดอีก ' + (CHRISTMAS.boxes.length - XM.found()) + ' กล่อง\nดูบนเป้าหมายด้านบนจอว่ายังเหลือที่ไหนบ้างนะ');
+      }
+      if (XM.f('day') !== LK.today()) {
+        const [id, n, label] = CHRISTMAS.gifts[rand(CHRISTMAS.gifts.length)];
+        giveItem(id, n); XM.set('day', LK.today()); AUDIO.sfx('confirm');
+        await say('นี่ของขวัญคริสต์มาสประจำวันนี้\nได้รับ' + label + '!  (พรุ่งนี้มารับใหม่ได้อีกนะ)');
+        save();
+      } else if (XM.f('done')) {
+        await say('เมอร์รี่คริสต์มาส! พรุ่งนี้แวะมารับของขวัญใหม่นะ');
+      }
+    },
+    async xm_tree() { await say('ต้นคริสต์มาสประดับไฟระยิบระยับ\nบนยอดมีดาวทองส่องประกาย'); },
+    async xm_box() {
+      const [dx, dy] = DIRS[pl.dir], c = pl.c + dx, r = pl.r + dy;
+      const i = CHRISTMAS.boxes.findIndex(([map, bc, br]) => map === MAP.id && bc === c && br === r);
+      if (i < 0 || XM.f('b' + i)) return;
+      if (!XM.f('start')) { await say('กล่องของขวัญห่อกระดาษสีแดง ผูกโบว์สีทอง\nมีป้ายเขียนว่า "ของลุงคริสต์" ไปถามลุงคริสต์ที่หมู่บ้านต้นกล้าก่อนดีกว่า'); return; }
+      XM.set('b' + i, true); AUDIO.sfx('confirm');
+      MAP.blocked[r * MAP.w + c] = 0;
+      const n = XM.found();
+      await say('เจอกล่องของขวัญของลุงคริสต์แล้ว! (' + n + '/' + CHRISTMAS.boxes.length + ')'
+        + (n >= CHRISTMAS.boxes.length ? '\nครบแล้ว กลับไปหาลุงคริสต์ที่หมู่บ้านต้นกล้ากันเถอะ' : ''));
+      save();
+    },
     async lk_auntie() {
       if (!LK.f('kit')) {
         await say('สุขสันต์วันลอยกระทงจ้ะ {ชื่อ}! ป้าชื่อบัวคำ\nปีนี้ป้าทำกระทงใบตองไว้เยอะเลย');
@@ -1983,7 +2223,8 @@
 
   function pickWild(area) {
     const e = ENCOUNTERS[area];
-    const table = e.table.map(([s, w]) => [s, w * rarityOf(s).enc]);
+    const ghostBoost = isNight() ? 2 : 1;          // ghosts turn up twice as often at night
+    const table = e.table.map(([s, w]) => [s, w * rarityOf(s).enc * (SPECIES[s].type === 'ghost' ? ghostBoost : 1)]);
     let roll = Math.random() * table.reduce((n, x) => n + x[1], 0);
     let sp = table[0][0];
     for (const [s, w] of table) { if (roll < w) { sp = s; break; } roll -= w; }
@@ -1998,6 +2239,11 @@
     if (Math.random() < ZODIAC_CHANCE) {
       const e = ENCOUNTERS[area];
       await battle([makeMon(ZODIAC[rand(ZODIAC.length)], e.levels[1] + ZODIAC_LEVEL_UP)], null, { zodiac: true });
+      return;
+    }
+    if (XM.on && Math.random() < CHRISTMAS.iceChance) {
+      const e = ENCOUNTERS[area], lv = e.levels[0] + rand(e.levels[1] - e.levels[0] + 1);
+      await battle([makeMon(lv >= 30 ? 'fawn2' : 'fawn', lv)], null);
       return;
     }
     if (LK.on && Math.random() < LOY_KRATHONG.ghostChance) {
@@ -2607,6 +2853,22 @@
           if (puff < 1) for (let d = 0; d < 3; d++) dot(x + (d - 1) * 12 * puff, fx.y + 28 - puff * 10, 6, '#d8cdbb');
         }
       }
+    } else if (fx.type === 'ice') {                 // ice shards falling, then a frosty burst
+      for (let i = 0; i < 8 * n; i++) {
+        const start = rnd(i, 1) * 0.35, fall = Math.min(1, Math.max(0, (t - start) / 0.4));
+        if (t < start || fall >= 1) continue;
+        const x = fx.x - 50 + rnd(i, 2) * 100, y = fx.y - 90 + fall * 110;
+        b.fillStyle = '#2f6f9a'; b.fillRect(Math.round(x) - 3, Math.round(y) - 9, 6, 16);
+        b.fillStyle = '#bfe9ff'; b.fillRect(Math.round(x) - 2, Math.round(y) - 8, 4, 14);
+        b.fillStyle = '#ffffff'; b.fillRect(Math.round(x) - 1, Math.round(y) - 8, 1, 10);
+      }
+      if (t > 0.45) {
+        const p = (t - 0.45) / 0.55;
+        for (let i = 0; i < 16 * n; i++) {
+          const a = i / (16 * n) * Math.PI * 2, r = 10 + p * 60;
+          dot(fx.x + Math.cos(a) * r, fx.y + 10 + Math.sin(a) * r * 0.6, p < 0.6 ? 8 : 5, pick(['#ffffff', '#bfe9ff', '#7fc8f0'], i));
+        }
+      }
     } else if (fx.type === 'wind') {                // gusts swirling around the target, then a burst outward
       for (let k = 0; k < 3; k++) {
         const r0 = 22 + k * 14, spin = t * (6 + k) + k * 2.1;
@@ -2648,6 +2910,10 @@
 
   function drawBattle() {
     b.drawImage(IMG.battle_bg, 0, 0);
+    if (mode === 'battle' && !MAP.indoor) {
+      const n = nightLevel();
+      if (n > 0) { b.fillStyle = 'rgba(12,18,58,' + (0.4 * n) + ')'; b.fillRect(0, 0, VW, BAND); }
+    }
     if (bt.evo) {                                   // evolution: one monster, centre stage
       const sp = SPECIES[bt.evo.showNew ? bt.evo.to : bt.evo.from];
       const im = IMG['monsters/' + sp.img];
@@ -2811,13 +3077,14 @@
     text('ตารางแพ้ธาตุ', 40, 33, 14, '#2b2420', 'left', true);
     text('ท่าที่ได้เปรียบแรงขึ้น 1.5 เท่า  ท่าที่เสียเปรียบเหลือ 2 ใน 3', 444, 33, 10, '#5a5048', 'right');
     Object.keys(TYPES).filter((t) => !TYPES[t].hidden).forEach((type, i) => {
-      const y = 60 + i * 29, links = typeLinks(type);
-      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 17, 416, 27, 4); ctx.fill(); }
+      const y = 58 + i * 26, links = typeLinks(type);
+      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 16, 416, 24, 4); ctx.fill(); }
       badge(type, 42, y);
       text('ชนะทาง', 96, y + 1, 11, '#2f8a3a', 'left', true);
-      badges(links.beats, 142, y);
-      text('แพ้ทาง', 282, y + 1, 11, '#c0442f', 'left', true);
-      badges(links.weakTo, 322, y);
+      const end = badges(links.beats, 142, y);
+      const lx = Math.max(282, end + 8);                // a long row pushes the weaknesses right
+      text('แพ้ทาง', lx, y + 1, 11, '#c0442f', 'left', true);
+      badges(links.weakTo, lx + 40, y);
     });
     text('กดปุ่มใดก็ได้เพื่อปิด', 444, 300, 10, '#5a5048', 'right');
   }
@@ -2873,6 +3140,7 @@
     b.drawImage(IMG['monsters/starter_water_narwhal'], 176, 134, 128, 128);
     b.drawImage(IMG['monsters/starter_leaf_pangolin'], 292, 150, 128, 128);
     if (LK.on) skyLanterns(VW, BAND, 12);
+    if (XM.on) snowfall(VW, BAND, 80);
   }
   function drawTitleText() {
     ctx.lineJoin = 'round';
@@ -2886,6 +3154,11 @@
       setFont(14, true); ctx.lineWidth = 4;
       ctx.strokeText('~ ' + LOY_KRATHONG.name + ' ~', 240, 118);
       ctx.fillStyle = '#ffcf5a'; ctx.fillText('~ ' + LOY_KRATHONG.name + ' ~', 240, 118);
+    }
+    if (XM.on) {
+      setFont(14, true); ctx.lineWidth = 4; ctx.strokeStyle = '#2b2420';
+      ctx.strokeText('~ ' + CHRISTMAS.name + ' ~', 240, 118);
+      ctx.fillStyle = '#ff8a8a'; ctx.fillText('~ ' + CHRISTMAS.name + ' ~', 240, 118);
     }
   }
 
@@ -2924,11 +3197,11 @@
     if (mode === 'world' && G && !G.flags.hideGoal && !ui.banner && !ui.msg && !ui.menu && !ui.card && !ui.chart) {
       const q = questNow();
       if (q) {
-        const key = q.text + '|' + (LK.step() || '');
+        const evNow = eventStep();
+        const key = q.text + '|' + (evNow ? evNow.text : '');
         if (goalUi.last !== null && goalUi.last !== key) { goalUi.glow = 3; AUDIO.sfx('levelup'); }
         goalUi.last = key;
-        const ev = LK.step();
-        const line = '◆ เป้าหมาย : ' + q.text + (q.hint ? '  (' + q.hint + ')' : '') + (ev ? '\n◇ ลอยกระทง : ' + ev : '');
+        const line = '◆ เป้าหมาย : ' + q.text + (q.hint ? '  (' + q.hint + ')' : '') + (evNow ? '\n◇ ' + evNow.label + ' : ' + evNow.text : '');
         const lines = wrap(line, 400, 11);
         setFont(11, true);                // measured bold: the widest it is ever drawn
         const w = Math.min(460, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 30), h = 10 + lines.length * 15;

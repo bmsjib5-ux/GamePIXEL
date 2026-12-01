@@ -10,6 +10,7 @@ const TYPES = {
   rock:     { name: 'หิน',    color: '#8a745f' },
   ghost:    { name: 'ผี',     color: '#8560b8' },
   wind:     { name: 'ลม',     color: '#3fa9bf' },
+  ice:      { name: 'น้ำแข็ง', color: '#5aa7d8' },
   // the legendary monster's own type: outside the match-up table, so it is left out of it
   legend:   { name: 'ตำนาน', color: '#c08a12', hidden: true },
 };
@@ -19,15 +20,17 @@ const STRONG = 1.5, WEAK = 0.67;
 // Every type is weak to at least one other:
 //   fire <- water, rock      water <- leaf, electric    leaf <- fire
 //   electric <- rock         rock <- water, leaf        ghost <- ghost, fire
-//   normal <- rock           wind <- electric
+//   normal <- rock           wind <- electric           ice <- fire, rock
 // Wind blows leaves away and fans out small fires, but cannot move rock or outrun lightning.
 const TYPE_CHART = {
-  fire:     { leaf: STRONG, ghost: STRONG, water: WEAK, rock: WEAK, fire: WEAK },
+  fire:     { leaf: STRONG, ghost: STRONG, ice: STRONG, water: WEAK, rock: WEAK, fire: WEAK },
+  // ice freezes plants and stills the wind, but melts in fire and shatters on rock
+  ice:      { leaf: STRONG, wind: STRONG, fire: WEAK, water: WEAK, ice: WEAK },
   wind:     { leaf: STRONG, fire: STRONG, rock: WEAK, electric: WEAK, wind: WEAK },
   water:    { fire: STRONG, rock: STRONG, leaf: WEAK, water: WEAK },
   leaf:     { water: STRONG, rock: STRONG, fire: WEAK, leaf: WEAK, wind: WEAK },
   electric: { water: STRONG, wind: STRONG, leaf: WEAK, rock: WEAK, electric: WEAK },
-  rock:     { fire: STRONG, electric: STRONG, normal: STRONG, leaf: WEAK, rock: WEAK },
+  rock:     { fire: STRONG, electric: STRONG, normal: STRONG, ice: STRONG, leaf: WEAK, rock: WEAK },
   ghost:    { ghost: STRONG, normal: WEAK },
   normal:   { rock: WEAK, ghost: WEAK },
 };
@@ -119,6 +122,11 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // ice moves (the snow fawn line)
+  frost_breath:  { name: 'ลมหนาว',         type: 'ice',      power: 45 },
+  ice_shard:     { name: 'เกล็ดน้ำแข็ง',     type: 'ice',      power: 65 },
+  snow_storm:    { name: 'พายุหิมะ',         type: 'ice',      power: 80 },
+  crystal_horn:  { name: 'เขาคริสตัล',       type: 'ice',      power: 90 },
   // wind moves (the wind swiftlet line)
   breeze:        { name: 'ลมโชย',          type: 'wind',     power: 45 },
   wind_slash:    { name: 'ใบมีดลม',         type: 'wind',     power: 65 },
@@ -359,6 +367,17 @@ SPECIES.swift2 = { name: 'วายุปักษา', type: 'wind', img: 'wild
                    hp: 70, atk: 84, def: 60, spd: 98,
                    moves: [[1, 'tackle'], [1, 'breeze'], [12, 'peck'], [22, 'wind_slash'], [30, 'whirlwind'], [36, 'storm_wing']] };
 
+// ---- The snow fawn (ice): a fluffy fawn with ice-crystal antlers that grows into a crystal
+// deer. It lives high on Doi Mok Yen, and comes down to every field during Christmas.
+SPECIES.fawn = { name: 'กวางหิมะน้อย', type: 'ice', img: 'wild_ice_fawn',
+                 hp: 56, atk: 58, def: 54, spd: 66,
+                 moves: [[1, 'tackle'], [1, 'frost_breath'], [10, 'horn_charge'], [18, 'ice_shard']],
+                 evolve: { level: 30, to: 'fawn2' } };
+SPECIES.fawn2 = { name: 'กวางคริสตัล', type: 'ice', img: 'wild_ice_fawn_evo1',
+                  hp: 74, atk: 82, def: 70, spd: 84,
+                  moves: [[1, 'tackle'], [1, 'frost_breath'], [10, 'horn_charge'], [18, 'ice_shard'],
+                          [30, 'snow_storm'], [36, 'crystal_horn']] };
+
 // ---- Rarity. Rarer monsters turn up less often in the grass (enc multiplies their weight in
 // the encounter tables) and evolve on harder terms.
 const RARITY = {
@@ -386,7 +405,7 @@ const FAMILY = {
   kite: ['rare', [20, 'stone_rock']], durian: ['rare', [20, 'stone_rock']],
   betta: ['common', [20]], hyacinth: ['common', [20]],
   firefly: ['uncommon', [30]], kingfisher: ['uncommon', [30]],
-  swift: ['uncommon', [30]],
+  swift: ['uncommon', [30]], fawn: ['uncommon', [30]],
   krathong: ['rare', [20, 'stone_water']],
 };
 for (const [first, [rarity, ...steps]] of Object.entries(FAMILY)) {
@@ -478,7 +497,7 @@ const ENCOUNTERS = {
   // Doi Mok Yen (stage 6): tea terraces, then the misty pine forest; mostly evolved forms
   route_k: { levels: [24, 27], table: [['swift', 12], ['gecko2', 14], ['firefly2', 12], ['kite2', 12], ['bat2', 12], ['durian2', 10],
                                        ['hyacinth2', 10], ['rooster2', 10], ['snail2', 10], ['beetle2', 8]] },
-  route_l: { levels: [26, 30], table: [['swift', 10], ['swift2', 3], ['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
+  route_l: { levels: [26, 30], table: [['fawn', 4], ['swift', 10], ['swift2', 3], ['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
                                        ['kingfisher2', 10], ['buffalo2', 10], ['krathong2', 8],
                                        ['beetle3', 5], ['moth3', 5], ['tortoise3', 5]] },
   // Ao Dao Thale (stage 7): the four sea monsters, with some evolved forms
@@ -581,11 +600,27 @@ const LOY_KRATHONG = {
            ['ขอให้แข็งแรงทั้งทีม', 'potion_plus', 3, 'ยาชั้นดี 3 ขวด'],
            ['ขอให้ร่ำรวยเงินทอง', 'gold', 1000, 'เหรียญทอง 1000 ทอง']],
 };
-function loyKrathongOn() {
+// Is a seasonal event on? "?event=<name>" turns one on (and the others off), "?event=off" all off.
+function eventOn(name, ev) {
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('event') : null;
-  if (q === 'loykrathong') return true;
-  if (q === 'off') return false;
+  if (q) return q === name;
   const now = new Date();
-  return now >= LOY_KRATHONG.start && now < LOY_KRATHONG.end;
+  return now >= ev.start && now < ev.end;
 }
+function loyKrathongOn() { return eventOn('loykrathong', LOY_KRATHONG); }
+
+// ---- Seasonal event: Christmas, all of December 2026 ("?event=christmas" to test).
+// Uncle Krit has lost five wrapped presents across the land; find them all for a reward.
+const CHRISTMAS = {
+  name: 'เทศกาลคริสต์มาส', flag: 'xm26',
+  start: new Date(2026, 11, 1), end: new Date(2027, 0, 1),        // 1 - 31 Dec 2026 (local time)
+  iceChance: 0.15,               // share of wild encounters that are snow fawns during the event
+  // where the lost presents are: [map, column, row, where it is said to be]
+  boxes: [['village', 2, 12, 'หมู่บ้านต้นกล้า'], ['route1', 4, 7, 'เส้นทางที่ 1'], ['route2', 26, 3, 'เส้นทางที่ 2'],
+          ['town', 21, 7, 'ตลาดน้ำบางบัว'], ['ruins', 22, 13, 'ซากเมืองโบราณ']],
+  gifts: [['capsule', 5, 'แคปซูล 5 ลูก'], ['potion', 5, 'ยา 5 ขวด'], ['capsule_gold', 2, 'แคปซูลทอง 2 ลูก'],
+          ['potion_plus', 2, 'ยาชั้นดี 2 ขวด'], ['gold', 800, 'เหรียญทอง 800 ทอง']],
+  santa: [12, 11], tree: [11, 11],                                  // in the village square
+};
+function christmasOn() { return eventOn('christmas', CHRISTMAS); }
 const PARTY_MAX = 6;

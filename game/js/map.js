@@ -311,6 +311,12 @@ function buildVillage() {
   m.npcs.push({ id: 'researcher', sheet: 'chars/npc_researcher', c: 16, r: 10, dir: 'down' });
   // during the Loy Krathong festival, grandma Bua Kham waits by the pond with krathongs
   if (loyKrathongOn()) m.npcs.push({ id: 'lk_auntie', sheet: 'chars/npc_loykrathong', c: 9, r: 20, dir: 'down' });
+  // at Christmas, Uncle Krit stands by a decorated tree in the village square
+  if (christmasOn()) {
+    m.npcs.push({ id: 'xm_santa', sheet: 'chars/npc_christmas', c: CHRISTMAS.santa[0], r: CHRISTMAS.santa[1], dir: 'down' });
+    block(CHRISTMAS.tree[0], CHRISTMAS.tree[1]);
+    m.interact.set(cellKey(CHRISTMAS.tree[0], CHRISTMAS.tree[1]), 'xm_tree');
+  }
   // the rival blocks the way south until he is beaten, then waits on Route 1
   m.npcs.push({ id: 'rival', sheet: 'chars/npc_rival', c: 15, r: 23, dir: 'up', hideIf: 'rivalBeaten' });
   // walking off the bottom of the road leads to Route 1 (stage 2)
@@ -808,6 +814,9 @@ function buildMaps() {
   const maps = { village: buildVillage(), route1: buildRoute1(), route2: buildRoute2(), town: buildTown(),
                  ruins: buildRuins(), doi: buildDoi(), bay: buildBay() };
   for (const id of Object.keys(ROOMS)) maps[id] = buildRoom(id);
+  if (christmasOn()) {
+    for (const [map, c, r] of CHRISTMAS.boxes) { maps[map].interact.set(cellKey(c, r), 'xm_box'); maps[map].blocked[r * maps[map].w + c] = 1; }
+  }
   return maps;
 }
 const START_SPOT = { map: 'village', c: 6, r: 9, dir: 'down' };
