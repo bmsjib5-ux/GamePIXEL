@@ -76,7 +76,8 @@
       'chars/npc_shopkeeper', 'chars/npc_healer', 'chars/rival_large',
       'chars/npc_gym_leader', 'chars/npc_gym_hiker', 'chars/npc_gym_kid',
       'chars/npc_gym2_leader', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
-      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong', 'chars/npc_christmas'];
+      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong', 'chars/npc_christmas',
+      'chars/npc_gym4_leader', 'chars/npc_gym4_cook', 'chars/npc_gym4_ranger'];
     for (const n of Object.keys(SPRITE_META.objects)) names.push('objects/' + n);
     for (const n of Object.keys(SPRITE_META.buildings)) names.push('buildings/' + n);
     for (const n of Object.keys(SPRITE_META.furniture)) names.push('furniture/' + n);
@@ -507,7 +508,7 @@
 
   // --------------------------------------------------------------- overworld
   // background tune of each map: the routes and the Rock Gym have their own, the rest share the village's
-  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay'].includes(MAP.id) ? 'route' : 'village');
+  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4'].includes(MAP.id) ? 'route' : 'village');
   function setMap(id) {
     MAP = MAPS[id] || MAPS.village;
     if (mode !== 'battle') mapMusic();
@@ -644,9 +645,30 @@
       Math.round(px) - camX, Math.round(py) + TS - 48 - camY, 32, 48) });
     list.sort((a, c) => a.sortY - c.sortY);
     for (const e of list) e.draw();
+    if (MAP.id === 'spring') hotSteam(camX, camY);
     if (!MAP.indoor) dayNight(camX, camY, px, py);
     if (LK.on && !MAP.indoor) festivalWorld(camX, camY);
     if (XM.on && !MAP.indoor) christmasWorld(camX, camY);
+  }
+
+  // ---- steam rising from the hot pools of the Hot Springs Valley
+  const steamCache = new Map();
+  function hotSteam(camX, camY) {
+    if (!steamCache.has(MAP.id)) {
+      const cells = [];
+      for (let r = 0; r < MAP.h; r++) for (let c = 0; c < MAP.w; c++) if (MAP.ground[r][c] === 'pond_c' && (c + r) % 2 === 0) cells.push([c, r]);
+      steamCache.set(MAP.id, cells);
+    }
+    steamCache.get(MAP.id).forEach(([c, r], i) => {
+      for (let k = 0; k < 2; k++) {
+        const life = (clock * 0.35 + i * 0.37 + k * 0.5) % 1;
+        const x = c * TS + 16 + Math.sin(clock * 1.2 + i + k) * 6 - camX, y = r * TS + 20 - life * 40 - camY;
+        if (x < -20 || x > VW + 20 || y < -30 || y > VH + 20) continue;
+        const a = Math.sin(life * Math.PI) * 0.35, rad = 6 + life * 8;
+        b.fillStyle = 'rgba(255,255,255,' + a + ')';
+        b.beginPath(); b.arc(x, y, rad, 0, Math.PI * 2); b.fill();
+      }
+    });
   }
 
   // ---- Day and night, from the device's own clock ("?time=day|dusk|night" to test).
@@ -1294,7 +1316,7 @@
       'แพ้แล้ว... ขอไปนอนผึ่งแดดบนหาดก่อนนะ',
       'สังข์วิญญาณชอบอยู่ในพงหญ้าทางใต้ของหมู่บ้าน เสียงมันหลอนนิด ๆ'); },
     async rival5() {
-      if (G.flags.stage7) { await say('ทางใต้ของอ่าวคือด่าน 8\nแต่ได้ยินว่ายังไปไม่ได้ ไว้รอดูกันนะ!'); return; }
+      if (G.flags.stage7) { await say('ทางใต้ของอ่าวคือหุบธารน้ำร้อน (ด่าน 8)\nได้ยินว่ามียิมเพลิงอยู่ที่นั่น ไปลองดูสิ!'); return; }
       if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของนายหมดแรงหมดแล้ว ไปดื่มน้ำพุในหมู่บ้านชาวประมงก่อนเถอะ'); return; }
       await say('ในที่สุดก็มาถึงทะเลจนได้! ฉันรอนายอยู่ตรงนี้ทั้งวันเลยนะ');
       await say('ทีมฉันตอนนี้มีห้าตัวแล้ว แถมได้เพื่อนใหม่จากทะเลมาด้วย\nคราวนี้ฉันจะชนะนายให้ได้!');
@@ -1305,13 +1327,61 @@
       G.bag.capsule_gold += 5; G.bag.potion_plus += 5; G.gold += 2000;
       await say('...นายนี่มันเก่งจริง ๆ เลย ฉันยอมรับแล้วล่ะ\nแต่การเดินทางของเรายังไม่จบหรอกนะ!');
       await say('ได้รับแคปซูลทอง 5 ลูก ยาชั้นดี 5 ขวด และเหรียญทอง 2000 ทอง!');
-      await say('ยินดีด้วย! คุณผ่านด่าน 7 แล้ว\nทางใต้ของอ่าวคือด่าน 8 (จะเปิดในเวอร์ชันถัดไป)');
+      await say('ยินดีด้วย! คุณผ่านด่าน 7 แล้ว\nทางใต้ของอ่าวคือด่าน 8 หุบธารน้ำร้อน');
       save();
     },
     async sign_t7_top() { await say('อ่าวดาวทะเล\nทิศเหนือ : ดอยหมอกเย็น   ทิศใต้ : ปลายหาด'); },
     async sign_t7_village() { await say('หมู่บ้านชาวประมง\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
     async sign_t7_pier() { await say('ท่าเรือไม้\nได้ยินว่าปลายสะพานมีลังของที่ชาวประมงลืมไว้'); },
-    async sign_t7_end() { await say('ปลายหาด ทางไปด่าน 8\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+    async sign_t7_end() { await say('ปลายหาด ทางไปหุบธารน้ำร้อน (ด่าน 8)\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+
+    // ---- the Hot Springs Valley and the Fire Gym (stage 8)
+    async r8_hiker() { await gymTrainer(SPRING_TRAINERS.hiker, 'r8_hiker',
+      'เดินป่ามาทั้งวัน ได้แช่น้ำร้อนแล้วหายเมื่อยเลย!\nมีแรงพอจะประลองสักตาแล้วล่ะ',
+      'ฮ่า ๆ เก่งจริง! ไปแช่น้ำร้อนให้หายเหนื่อยก่อนไหม',
+      'หมูป่าลาวาชอบนอนอุ่น ๆ ในพงหญ้าข้างบ่อน้ำร้อน ระวังเขี้ยวมันด้วย'); },
+    async r8_picker() { await gymTrainer(SPRING_TRAINERS.picker, 'r8_picker',
+      'หนูมาเก็บเห็ดหอมที่ขึ้นตามไอร้อนจ้ะ\nเจอคนเก่ง ๆ แบบนี้ ขอประลองหน่อยนะ',
+      'แพ้แล้ว... ขอไปเก็บเห็ดต่อดีกว่า',
+      'ไก่ฟ้าพญาลอหายากมาก ถ้าเห็นหางไฟวาบ ๆ ในพงหญ้าล่ะก็ เตรียมแคปซูลทองไว้เลย'); },
+    async gym4_cook() { await gymTrainer(GYM4.cook, 'gym4_cook',
+      'ไข่ต้มน้ำแร่ของลุงอร่อยที่สุดในหุบ!\nแต่ก่อนจะได้กิน ต้องผ่านลุงไปก่อนนะ',
+      'ฮ่า ๆ เก่งมาก! เอาไข่ต้มไปกินฟื้นแรงก่อนเจอหัวหน้ายิมเถอะ',
+      'ธาตุไฟแพ้ทางน้ำกับหิน ส่วนธาตุพืชกับน้ำแข็งแพ้ทางไฟนะ'); },
+    async gym4_ranger() { await gymTrainer(GYM4.ranger, 'gym4_ranger',
+      'หน้าที่ของหนูคือดูแลหุบนี้ และทดสอบผู้ท้าประลองด้วย!',
+      'เก่งจริง ๆ ค่ะ! หัวหน้ายิมรออยู่ด้านในแล้ว',
+      'หัวหน้ายิมใช้มอนสเตอร์ไฟหลายตัว มอนสเตอร์ธาตุน้ำจะช่วยได้มาก'); },
+    async gym4_leader() {
+      const g = GYM4.leader;
+      if (G.flags[g.flag]) { await say('เหรียญเพลิงเหมาะกับเธอที่สุด\nทางใต้ของหุบไปด่าน 9 แต่ยังไม่เปิด รอเวอร์ชันหน้านะ'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของเธอหมดแรงหมดแล้ว ไปดื่มน้ำพุที่จุดพักกลางหุบก่อนเถอะ'); return; }
+      await say('ยินดีต้อนรับสู่ยิมเพลิง! ฉันคือเปลวแดง หัวหน้ายิมแห่งนี้\nไฟใต้หุบนี้อุ่นมาเป็นพันปีแล้ว');
+      await say('ไฟให้ทั้งความอบอุ่นและพลังทำลาย\nมาดูกันว่าใจของเธอร้อนแรงพอหรือเปล่า!');
+      const result = await battle(g.team.map(([sp, lv]) => makeMon(sp, lv)), { name: g.name, sheet: 'chars/npc_gym4_leader' });
+      if (result !== 'win') return;
+      G.flags[g.flag] = true;
+      G.bag.potion_plus += 5; G.bag.capsule_gold += 4; G.gold += 2500;
+      await say('ยอดเยี่ยม {ชื่อ}! เปลวไฟในใจเธอลุกโชนกว่าของฉันอีก\nรับเหรียญเพลิงนี้ไป เป็นหลักฐานว่าเธอชนะยิมแห่งนี้');
+      await say('ได้รับเหรียญเพลิง ยาชั้นดี 5 ขวด แคปซูลทอง 4 ลูก และเหรียญทอง 2500 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 8 แล้ว\nทางใต้ของหุบคือด่าน 9 (จะเปิดในเวอร์ชันถัดไป)');
+      save();
+    },
+    async gym4_books() { await say('ตำรายิมเพลิง\n"ธาตุไฟชนะพืช ผี และน้ำแข็ง แต่แพ้ทางน้ำกับหิน"'); },
+    async sign_t8_top() { await say('หุบธารน้ำร้อน\nทิศเหนือ : อ่าวดาวทะเล   ทิศใต้ : ทางออกจากหุบ'); },
+    async sign_t8_rest() { await say('จุดพักกลางหุบ\nบ่อน้ำร้อนทั้งสองข้างร้อนจัด ห้ามลงแช่! ใช้น้ำพุตรงนี้ฟื้นพลังแทนนะ'); },
+    async sign_t8_gym() { await say('ยิมเพลิง\nหัวหน้ายิม : เปลวแดง ผู้รักษาไฟแห่งหุบธารน้ำร้อน'); },
+    async sign_t8_end() { await say('ทางออกจากหุบ ไปด่าน 9\nต้องมีเหรียญเพลิงจากยิมจึงจะผ่านได้'); },
+    async t8_crate_a() {
+      if (G.flags.t8a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t8a = true; G.bag.capsule_gold += 4; G.bag.potion_plus += 3;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 4 ลูก และยาชั้นดี 3 ขวด!'); save();
+    },
+    async t8_crate_b() {
+      if (G.flags.t8b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t8b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 1500;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 1500 ทอง!'); save();
+    },
     async t7_crate_a() {
       if (G.flags.t7a) { await say('ลังไม้ว่างเปล่า'); return; }
       G.flags.t7a = true; G.bag.capsule_gold += 4; G.bag.potion_plus += 2;
@@ -2159,13 +2229,14 @@
     { done: () => !!G.flags.stage5, where: 'ruins', text: 'ลงใต้ไปซากเมืองโบราณ แล้วชนะพายุที่ประตูเมืองเก่า' },
     { done: () => !!G.flags.badge3, where: 'doi', text: 'ขึ้นดอยหมอกเย็น แล้วท้ายิมอัสนี ชนะหัวหน้ายิมเพื่อรับเหรียญอัสนี' },
     { done: () => !!G.flags.stage7, where: 'bay', text: 'ลงจากดอยไปอ่าวดาวทะเล แล้วชนะพายุที่ปลายหาด' },
+    { done: () => !!G.flags.badge4, where: 'spring', text: 'ไปหุบธารน้ำร้อนทางใต้ของอ่าว แล้วท้ายิมเพลิง ชนะหัวหน้ายิมเพื่อรับเหรียญเพลิง' },
   ];
   // how to get from this map to the goal's map (the stages run north to south)
-  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay'];
+  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring'];
   function questNow() {
     if (!G) return null;
     const q = QUEST.find((x) => !x.done());
-    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 8 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
+    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 9 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
     const here = MAP_ORDER.indexOf(MAP.indoor ? (ROOMS[MAP.id] && ROOMS[MAP.id].from) || 'village' : MAP.id);
     const there = MAP_ORDER.indexOf(q.where);
     const hint = MAP.indoor ? 'ออกจากอาคารก่อน' : here < 0 || there < 0 || here === there ? '' : here < there ? 'ไปทางใต้' : 'ย้อนขึ้นเหนือ';
@@ -2183,7 +2254,7 @@
         x: 50, y: 24, w: 380, rowH: 30, cancellable: true, start: at,
         title: G.party.length ? 'ทีมของ' + (G.name || DEFAULT_NAME) + '  (เลือกเพื่อดูข้อมูล)' : 'ยังไม่มีมอนสเตอร์ในทีม',
         footer: 'ทอง ' + G.gold + '   แคปซูล ' + itemCount('ball') + '   ยา ' + itemCount('heal')
-          + '   จับได้ ' + goalCaught().length + '/6   เหรียญตรา ' + ((G.flags.badge1 ? 1 : 0) + (G.flags.badge2 ? 1 : 0) + (G.flags.badge3 ? 1 : 0)) });
+          + '   จับได้ ' + goalCaught().length + '/6   เหรียญตรา ' + ((G.flags.badge1 ? 1 : 0) + (G.flags.badge2 ? 1 : 0) + (G.flags.badge3 ? 1 : 0) + (G.flags.badge4 ? 1 : 0)) });
       if (i < 0) break;
       at = i;
       if (i === G.party.length) {          // more: the type table, online, renaming

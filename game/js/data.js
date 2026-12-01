@@ -122,6 +122,15 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // moves of the hot-spring monsters (stage 8)
+  ember_peck:    { name: 'จิกถ่านแดง',       type: 'fire',     power: 55 },
+  blaze_tail:    { name: 'หางไฟลุกโชน',     type: 'fire',     power: 80 },
+  hot_splash:    { name: 'สาดน้ำร้อน',        type: 'water',    power: 55 },
+  steam_geyser:  { name: 'น้ำพุร้อนพุ่ง',      type: 'water',    power: 80 },
+  lava_tusk:     { name: 'เขี้ยวลาวา',        type: 'rock',     power: 55 },
+  magma_rush:    { name: 'พุ่งชนแมกมา',      type: 'fire',     power: 80 },
+  spore_steam:   { name: 'สปอร์ไอร้อน',      type: 'leaf',     power: 55 },
+  mycel_bloom:   { name: 'ดอกเห็ดบาน',       type: 'leaf',     power: 80 },
   // ice moves (the snow fawn line)
   frost_breath:  { name: 'ลมหนาว',         type: 'ice',      power: 45 },
   ice_shard:     { name: 'เกล็ดน้ำแข็ง',     type: 'ice',      power: 65 },
@@ -454,6 +463,20 @@ SPECIES.conch = { name: 'สังข์วิญญาณ', type: 'ghost', img:
 SPECIES.hermit = { name: 'ปูเสฉวนศิลา', type: 'rock', img: 'wild_rock_hermit', rarity: 'common',
                    hp: 70, atk: 76, def: 84, spd: 40,
                    moves: [[1, 'tackle'], [1, 'pebble'], [1, 'claw_pinch'], [30, 'shell_crash']] };
+// ---- The monsters of the Hot Springs Valley (stage 8): late-game, as strong as an evolved
+// form, and they do not evolve.
+SPECIES.fireback = { name: 'ไก่ฟ้าพญาลอ', type: 'fire', img: 'wild_fire_fireback', rarity: 'rare',
+                     hp: 70, atk: 86, def: 62, spd: 84,
+                     moves: [[1, 'tackle'], [1, 'ember'], [1, 'ember_peck'], [34, 'blaze_tail']] };
+SPECIES.macaque = { name: 'ลิงแสมน้ำอุ่น', type: 'water', img: 'wild_water_macaque', rarity: 'uncommon',
+                    hp: 78, atk: 66, def: 68, spd: 70,
+                    moves: [[1, 'tackle'], [1, 'bubble'], [1, 'hot_splash'], [34, 'steam_geyser']] };
+SPECIES.boar = { name: 'หมูป่าลาวา', type: 'rock', img: 'wild_rock_boar', rarity: 'common',
+                 hp: 80, atk: 82, def: 80, spd: 44,
+                 moves: [[1, 'tackle'], [1, 'pebble'], [1, 'lava_tusk'], [34, 'magma_rush']] };
+SPECIES.mushroom = { name: 'เห็ดไอร้อน', type: 'leaf', img: 'wild_leaf_mushroom', rarity: 'common',
+                     hp: 76, atk: 64, def: 72, spd: 52,
+                     moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'spore_steam'], [34, 'mycel_bloom']] };
 const ZODIAC_CHANCE = 0.01, ZODIAC_LEVEL_UP = 2, ZODIAC_FLEE = 0.10;
 
 const STARTERS = ['lamb', 'narwhal', 'pangolin'];
@@ -506,6 +529,11 @@ const ENCOUNTERS = {
   route_n: { levels: [30, 33], table: [['swift2', 6], ['hermit', 14], ['jelly', 14], ['conch', 12], ['dugong', 8], ['krathong2', 8],
                                        ['kite2', 8], ['buffalo2', 8], ['tortoise3', 5], ['moth3', 5], ['beetle3', 4],
                                        ['narwhal3', 4]] },
+  // the Hot Springs Valley (stage 8): the four hot-spring monsters, with some evolved forms
+  route_o: { levels: [32, 35], table: [['macaque', 14], ['mushroom', 14], ['boar', 12], ['fireback', 4], ['frog2', 10],
+                                       ['kingfisher2', 8], ['durian2', 8], ['snail2', 8], ['fawn', 3]] },
+  route_p: { levels: [34, 37], table: [['boar', 14], ['macaque', 12], ['mushroom', 12], ['fireback', 6], ['kingfisher2', 8],
+                                       ['tortoise3', 5], ['moth3', 5], ['beetle3', 5], ['swift2', 5]] },
 };
 // the rival's team for the rematch at the end of Route 1: [species, level]; "starter2" is
 // the first evolution of the starter he took
@@ -545,6 +573,16 @@ const BAY_TRAINERS = {
   swimmer: { name: 'นักดำน้ำน้องปะการัง', flag: 'r7t2', team: [['jelly', 31], ['conch', 31], ['duck2', 32]] },
 };
 const RIVAL_BAY = [['kite2', 32], ['betta2', 32], ['hermit', 33], ['rooster2', 33], ['starter3', 35]];
+// Stage 8: the Fire Gym and the trainers of the valley
+const GYM4 = {
+  cook:   { name: 'ลุงต้มไข่ธารร้อน',   flag: 'g4a',    team: [['frog2', 34], ['kingfisher2', 34], ['fireback', 35]] },
+  ranger: { name: 'เจ้าหน้าที่อุทยานน้องเพลิน', flag: 'g4b', team: [['boar', 35], ['durian2', 35], ['mushroom', 36]] },
+  leader: { name: 'หัวหน้ายิมเพลิง',    flag: 'badge4', team: [['kingfisher2', 37], ['frog2', 37], ['boar', 38], ['fireback', 38], ['lamb3', 40]] },
+};
+const SPRING_TRAINERS = {
+  hiker:  { name: 'นักเดินป่าแช่น้ำร้อน', flag: 'r8t1', team: [['snail2', 33], ['tortoise2', 33], ['boar', 34]] },
+  picker: { name: 'สาวเก็บเห็ดน้องหอม', flag: 'r8t2', team: [['mushroom', 34], ['hyacinth2', 34], ['macaque', 35]] },
+};
 
 // Trainers along Route 2 (stage 3): each fights once, when spoken to.
 const ROUTE2_TRAINERS = {
