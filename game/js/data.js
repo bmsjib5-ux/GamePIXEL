@@ -113,6 +113,8 @@ const MOVES = {
   earth_stars:   { name: 'ธรณีพฤษภดารา',   type: 'rock',     power: 90 },
   star_sting:    { name: 'เหล็กในดารา',      type: 'ghost',    power: 70 },
   tail_thunder:  { name: 'หางอัสนีพิจิก',    type: 'electric', power: 90 },
+  star_arrow:    { name: 'ศรดาวตก',          type: 'wind',     power: 90 },
+  aurora_horn:   { name: 'เขาแสงเหนือ',       type: 'ice',      power: 90 },
   // moves of the sea monsters (stage 7)
   seagrass_wrap: { name: 'สาหร่ายพันตัว',   type: 'leaf',     power: 55 },
   tide_hug:      { name: 'กอดคลื่นยักษ์',    type: 'water',    power: 80 },
@@ -456,7 +458,13 @@ SPECIES.taurus = { name: 'พฤษภศิลาดาว', type: 'rock', img:
 SPECIES.scorpio = { name: 'พิจิกอัสนี', type: 'electric', img: 'zodiac_electric_scorpio', rarity: 'zodiac',
                     hp: 66, atk: 86, def: 68, spd: 86,
                     moves: [[1, 'tackle'], [1, 'spark'], [1, 'star_sting'], [1, 'tail_thunder']] };
-const ZODIAC = ['leo', 'pisces', 'taurus', 'scorpio'];
+SPECIES.sagittarius = { name: 'ธนูวายุดารา', type: 'wind', img: 'zodiac_wind_sagittarius', rarity: 'zodiac',
+                        hp: 66, atk: 88, def: 62, spd: 90,
+                        moves: [[1, 'tackle'], [1, 'breeze'], [1, 'star_roar'], [1, 'star_arrow']] };
+SPECIES.capricorn = { name: 'มกรหิมะดารา', type: 'ice', img: 'zodiac_ice_capricorn', rarity: 'zodiac',
+                      hp: 82, atk: 76, def: 80, spd: 68,
+                      moves: [[1, 'tackle'], [1, 'frost_breath'], [1, 'star_fall'], [1, 'aurora_horn']] };
+const ZODIAC = ['leo', 'pisces', 'taurus', 'scorpio', 'sagittarius', 'capricorn'];
 
 // ---- The sea monsters of Ao Dao Thale (stage 7). They live only late in the game, so they
 // are as strong as an evolved form and do not evolve.

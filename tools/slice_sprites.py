@@ -385,6 +385,14 @@ if os.path.exists(os.path.join(SRC, "monsters_zodiac2.png")):
         new_strips.append(lineup("monsters_zodiac2_back.png", [n + "_back" for n in zn], 80, 80, "monsters",
                                  "zodiac2_back_80x80.png", 32, match=zn))
 
+# The third pair of zodiac spirits, the same way.
+if os.path.exists(os.path.join(SRC, "monsters_zodiac3.png")):
+    zn = ["zodiac_wind_sagittarius", "zodiac_ice_capricorn"]
+    new_strips.append(lineup("monsters_zodiac3.png", zn, 80, 80, "monsters", "zodiac3_80x80.png", 32, each=True))
+    if os.path.exists(os.path.join(SRC, "monsters_zodiac3_back.png")):
+        new_strips.append(lineup("monsters_zodiac3_back.png", [n + "_back" for n in zn], 80, 80, "monsters",
+                                 "zodiac3_back_80x80.png", 32, match=zn))
+
 # The legendary monster: one sprite on its own sheet, front view only, in a final-form cell.
 if os.path.exists(os.path.join(SRC, "monsters_legend.png")):
     new_strips.append(lineup("monsters_legend.png", ["legend_sky_elephant"], 88, 88, "monsters",
