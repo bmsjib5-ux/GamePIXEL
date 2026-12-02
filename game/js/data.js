@@ -624,6 +624,37 @@ const GYM_STONES = 3;      // stones each gym leader gives
 const GOLD_START = 300, GOLD_WILD = 6, GOLD_TRAINER = 12.5;      // halved from 12 / 25
 const ENCOUNTER_CHANCE = 0.13;
 
+// ---- Shiny monsters: a wild monster may, rarely, come in special colours (✦).
+// "?shiny=1" in the address makes every wild monster shiny (for testing).
+const SHINY_CHANCE = 1 / 300;
+
+// ---- The monster book: rewards for the number of different monsters caught.
+// [how many, [[item or 'gold', amount], ...], what it says]
+const DEX_REWARDS = [
+  [10, [['capsule', 10]], 'แคปซูล 10 ลูก'],
+  [20, [['capsule_gold', 5], ['gold', 2000]], 'แคปซูลทอง 5 ลูก และเหรียญทอง 2000 ทอง'],
+  [30, [['potion_plus', 10], ['stone_rock', 1], ['stone_water', 1]], 'ยาชั้นดี 10 ขวด หินวิวัฒน์ศิลาและวารีอย่างละก้อน'],
+  [40, [['capsule_gold', 10], ['gold', 5000]], 'แคปซูลทอง 10 ลูก และเหรียญทอง 5000 ทอง'],
+  [50, [['potion_plus', 15], ['capsule_gold', 10], ['gold', 8000]], 'ยาชั้นดี 15 ขวด แคปซูลทอง 10 ลูก และเหรียญทอง 8000 ทอง'],
+  [60, [['capsule_gold', 20], ['gold', 15000]], 'แคปซูลทอง 20 ลูก และเหรียญทอง 15000 ทอง'],
+];
+
+// ---- Daily missions: three each day (the same three for everyone on that day), reset at midnight.
+const DAILY = {
+  kinds: [
+    { kind: 'catch', need: 3, text: 'จับมอนสเตอร์ 3 ตัว' },
+    { kind: 'wild', need: 6, text: 'ชนะมอนสเตอร์ป่า 6 ครั้ง' },
+    { kind: 'type', need: 3, text: 'ชนะมอนสเตอร์ธาตุ{T} 3 ตัว' },
+    { kind: 'move', need: 8, text: 'ใช้ท่าธาตุ{T} 8 ครั้ง' },
+    { kind: 'steps', need: 400, text: 'เดิน 400 ก้าว' },
+  ],
+  types: ['fire', 'water', 'leaf', 'electric', 'rock', 'ghost', 'normal'],
+  rewards: [['gold', 400, 'เหรียญทอง 400 ทอง'], ['capsule', 4, 'แคปซูล 4 ลูก'], ['potion', 4, 'ยา 4 ขวด'],
+            ['capsule_gold', 1, 'แคปซูลทอง 1 ลูก'], ['potion_plus', 1, 'ยาชั้นดี 1 ขวด']],
+  bonus: [['capsule_gold', 3], ['potion_plus', 2], ['gold', 500]],
+  bonusText: 'แคปซูลทอง 3 ลูก ยาชั้นดี 2 ขวด และเหรียญทอง 500 ทอง',
+};
+
 // ---- Seasonal event: the Loy Krathong festival (full moon of the 12th Thai month,
 // 24 November 2026). It runs for about two weeks around the night itself; "?event=loykrathong"
 // in the address turns it on at any time (for testing), "?event=off" turns it off.

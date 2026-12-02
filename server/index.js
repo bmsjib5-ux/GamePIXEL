@@ -358,6 +358,7 @@ function cleanMon(m) {
       !m.moves.every((x) => typeof x === 'string' && /^[a-z0-9_]{2,24}$/.test(x))) return null;
   const out = { sp: m.sp, level, exp, hp, moves: m.moves.slice() };
   if (typeof m.nick === 'string' && m.nick.trim()) out.nick = m.nick.trim().slice(0, 10);
+  if (m.shiny === true) out.shiny = true;
   return out;
 }
 

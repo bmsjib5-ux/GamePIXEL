@@ -140,7 +140,7 @@
              subColor: eff > 1 ? '#2f8a3a' : eff < 1 ? '#c0442f' : '#5a5048' };
   }
   function anyKey() { return new Promise((resolve) => { ui.wait = resolve; }); }
-  function noteCaught(sp) { if (!G.caught.includes(sp)) G.caught.push(sp); }
+  function noteCaught(sp) { if (!G.caught.includes(sp)) G.caught.push(sp); noteSeen(sp); }
   // the collecting goal counts the six basic species only, not their evolved forms
   const goalCaught = () => GOAL_SPECIES.filter((sp) => G.caught.includes(sp));
 
@@ -151,6 +151,7 @@
   // fills in what older saves did not have yet
   function upgradeSave() {
     if (typeof G.gold !== 'number') G.gold = GOLD_START;
+    if (!Array.isArray(G.seen)) G.seen = G.caught.slice();
     for (const id of Object.keys(ITEMS)) if (typeof G.bag[id] !== 'number') G.bag[id] = 0;
     if (G.flags.badge1 && !G.flags.stones1) { G.flags.stones1 = true; G.bag.stone_rock += GYM_STONES; }
     if (G.flags.badge2 && !G.flags.stones2) { G.flags.stones2 = true; G.bag.stone_water += GYM_STONES; }
@@ -601,6 +602,7 @@
 
   function onStep() {
     G.steps++;
+    dailyTick('steps');
     if (G.steps % 25 === 0) save();
     const area = MAP.tall.get(cellKey(pl.c, pl.r));
     if (area && G.party.length && Math.random() < ENCOUNTER_CHANCE) run(() => wildEncounter(area));
@@ -1568,7 +1570,7 @@
 
   // ---- the storage box: monsters caught while the team was full wait here (G.lab).
   // Open at the research lab's computer or the healing machine of any healing centre.
-  const monOption = (m) => ({ label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level,
+  const monOption = (m) => ({ label: (m.shiny ? '✦' : '') + nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level,
     badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] });
   // Pick one monster from a list, six per page. Returns its index, or -1 when backed out.
   async function pickFromList(list, title) {
@@ -1878,11 +1880,151 @@
 
   // ---- trading monsters online, with a code: put one up (it waits on the server), a friend
   // enters the code and gives one back, then the first player collects it.
+  // ---- shiny monsters: the same picture with its colours turned around the colour wheel
+  const shinyTest = new URLSearchParams(location.search).get('shiny') === '1';
+  function maybeShiny(m) { if (shinyTest || Math.random() < SHINY_CHANCE) m.shiny = true; return m; }
+  const shinyCache = new Map();
+  function shinyImg(name) {
+    if (shinyCache.has(name)) return shinyCache.get(name);
+    const src = IMG[name], w = src.width, h = src.height;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    const data = g.getImageData(0, 0, w, h), px = data.data;
+    for (let i = 0; i < px.length; i += 4) {
+      if (!px[i + 3]) continue;
+      const r = px[i] / 255, gg = px[i + 1] / 255, bb = px[i + 2] / 255;
+      const mx = Math.max(r, gg, bb), mn = Math.min(r, gg, bb), l = (mx + mn) / 2, d = mx - mn;
+      if (d < 0.06) continue;                                   // greys, black outlines and whites stay
+      let hh = mx === r ? ((gg - bb) / d) % 6 : mx === gg ? (bb - r) / d + 2 : (r - gg) / d + 4;
+      hh = (hh * 60 + 360 + 150) % 360;                       // turn the hue by 150 degrees
+      const s = Math.min(1, d / (1 - Math.abs(2 * l - 1)) * 1.1);
+      const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m0 = l - c / 2;
+      const [r1, g1, b1] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+      px[i] = (r1 + m0) * 255; px[i + 1] = (g1 + m0) * 255; px[i + 2] = (b1 + m0) * 255;
+    }
+    g.putImageData(data, 0, 0);
+    shinyCache.set(name, cv);
+    return cv;
+  }
+  function silhouette(name) {
+    const key = name + '|sil';
+    if (shinyCache.has(key)) return shinyCache.get(key);
+    const src = IMG[name], cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2b2420'; g.fillRect(0, 0, cv.width, cv.height);
+    shinyCache.set(key, cv);
+    return cv;
+  }
+  function giveRewards(list) { for (const [id, n] of list) { if (id === 'gold') G.gold += n; else G.bag[id] = (G.bag[id] || 0) + n; } }
+
+  // ---- the monster book (สมุดมอนสเตอร์)
+  const DEX_LIST = Object.keys(SPECIES);
+  async function claimDex() {
+    let got = G.flags.dexClaimed || 0;
+    while (got < DEX_REWARDS.length && G.caught.length >= DEX_REWARDS[got][0]) {
+      const [n, list, label] = DEX_REWARDS[got];
+      giveRewards(list); got++; G.flags.dexClaimed = got;
+      AUDIO.sfx('fanfare');
+      await say('สมุดมอนสเตอร์ : จับได้ครบ ' + n + ' ชนิดแล้ว!\nได้รับรางวัล ' + label);
+      save();
+    }
+  }
+  async function dexScreen() {
+    await claimDex();
+    const PER = 12, pages = Math.ceil(DEX_LIST.length / PER);
+    let page = 0, at = 0;
+    for (;;) {
+      const ids = DEX_LIST.slice(page * PER, page * PER + PER);
+      const opts = ids.map((sp, i) => {
+        const no = '#' + String(page * PER + i + 1).padStart(3, '0');
+        const caught = G.caught.includes(sp), seen = caught || G.seen.includes(sp);
+        return { label: seen ? no + ' ' + SPECIES[sp].name : no + ' ???', icon: 'monsters/' + SPECIES[sp].img,
+                 silhouette: !seen, faded: seen && !caught, caughtMark: caught };
+      });
+      while (opts.length < PER) opts.push({ label: '', disabled: true });
+      opts.push({ label: '◀ ก่อนหน้า', disabled: page === 0 }, { label: 'ถัดไป ▶', disabled: page >= pages - 1 },
+                { label: 'ปิด' }, { label: (page + 1) + '/' + pages, disabled: true });
+      const next = DEX_REWARDS[G.flags.dexClaimed || 0];
+      const i = await choose(opts, {
+        x: 8, y: 4, w: 464, cols: 4, rowH: 56, cancellable: true, start: at, kind: 'dex',
+        title: 'สมุดมอนสเตอร์    พบแล้ว ' + G.seen.length + '  ·  จับได้ ' + G.caught.length + ' / ' + DEX_LIST.length,
+        footer: next ? 'รางวัลถัดไป : จับครบ ' + next[0] + ' ชนิด รับ' + next[2] : 'รับรางวัลสมุดมอนสเตอร์ครบทุกขั้นแล้ว!' });
+      if (i < 0 || i === PER + 2) return;
+      at = i;
+      if (i === PER) { page--; at = PER; continue; }
+      if (i === PER + 1) { page++; at = PER + 1; continue; }
+      const sp = ids[i], s = SPECIES[sp];
+      if (!G.seen.includes(sp)) { await say('ยังไม่เคยพบมอนสเตอร์ตัวนี้\nออกสำรวจพงหญ้าในด่านต่าง ๆ แล้วตามหาดูนะ'); continue; }
+      const evo = s.evolve ? '\nวิวัฒนาการเป็น ' + SPECIES[s.evolve.to].name + ' ที่ Lv.' + s.evolve.level + (s.evolve.item ? ' + ' + ITEMS[s.evolve.item].name : '') : '';
+      await say(s.name + '  ธาตุ' + TYPES[s.type].name + '  ' + rarityOf(sp).name + ' ' + rarityOf(sp).stars
+        + (G.caught.includes(sp) ? '  (จับได้แล้ว)' : '  (เคยพบ ยังไม่ได้จับ)') + evo);
+    }
+  }
+
+  // ---- daily missions (ภารกิจรายวัน)
+  const toasts = [];
+  function dailyEnsure() {
+    const day = new Date().toLocaleDateString('sv');
+    if (G.daily && G.daily.day === day) return G.daily;
+    let seed = 0;
+    for (const ch of day) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
+    const rnd = () => { seed = (seed * 16807 + 11) % 2147483647; return seed / 2147483647; };
+    const kinds = DAILY.kinds.slice();
+    const missions = [];
+    for (let k = 0; k < 3; k++) {
+      const d = kinds.splice(Math.floor(rnd() * kinds.length), 1)[0];
+      const type = DAILY.types[Math.floor(rnd() * DAILY.types.length)];
+      const reward = DAILY.rewards[Math.floor(rnd() * DAILY.rewards.length)];
+      missions.push({ kind: d.kind, type: d.text.includes('{T}') ? type : null, need: d.need, prog: 0,
+                      text: d.text.replace('{T}', TYPES[type].name), reward, done: false, claimed: false });
+    }
+    G.daily = { day, missions, bonus: false };
+    return G.daily;
+  }
+  function dailyTick(kind, type) {
+    if (!G) return;
+    const d = dailyEnsure();
+    for (const m of d.missions) {
+      if (m.done || m.kind !== kind || (m.type && m.type !== type)) continue;
+      m.prog++;
+      if (m.prog >= m.need) { m.done = true; toasts.push('ภารกิจรายวันสำเร็จ : ' + m.text); AUDIO.sfx('levelup'); }
+    }
+  }
+  const dailyReady = () => { if (!G) return false; const d = dailyEnsure();
+    return d.missions.some((m) => m.done && !m.claimed) || (!d.bonus && d.missions.every((m) => m.claimed)); };
+  async function dailyScreen() {
+    let at = 0;
+    for (;;) {
+      const d = dailyEnsure();
+      const opts = d.missions.map((m) => ({ label: m.text,
+        right: m.claimed ? 'รับแล้ว ✓' : m.done ? 'รับรางวัล!' : Math.min(m.prog, m.need) + '/' + m.need,
+        sub: 'รางวัล : ' + m.reward[2], disabled: m.claimed || !m.done }));
+      const allDone = d.missions.every((m) => m.claimed);
+      opts.push({ label: 'โบนัสทำครบ 3 ภารกิจ', right: d.bonus ? 'รับแล้ว ✓' : allDone ? 'รับรางวัล!' : '',
+                  sub: 'รางวัล : ' + DAILY.bonusText, disabled: d.bonus || !allDone });
+      opts.push({ label: 'กลับ' });
+      const i = await choose(opts, { x: 40, y: 20, w: 400, rowH: 38, cancellable: true, start: at,
+        title: 'ภารกิจรายวัน', footer: 'ภารกิจใหม่ทุกเที่ยงคืน' });
+      if (i < 0 || i === opts.length - 1) return;
+      at = i;
+      if (i < 3) {
+        const m = d.missions[i];
+        giveRewards([m.reward]); m.claimed = true; AUDIO.sfx('confirm');
+        await say('ภารกิจ "' + m.text + '" สำเร็จ!\nได้รับ' + m.reward[2]);
+      } else {
+        giveRewards(DAILY.bonus); d.bonus = true; AUDIO.sfx('fanfare');
+        await say('ทำภารกิจรายวันครบทั้ง 3 อย่าง!\nได้รับโบนัส ' + DAILY.bonusText);
+      }
+      save();
+    }
+  }
+
   const monText = (m) => m.nick ? m.nick + ' (' + SPECIES[m.sp].name + ')' : SPECIES[m.sp].name;
   // only monsters this version of the game knows can arrive
   const knownMon = (m) => !!(m && SPECIES[m.sp] && Array.isArray(m.moves) && m.moves.every((id) => MOVES[id]));
   function receiveMon(m) {
     const mon = { sp: m.sp, level: m.level, exp: m.exp, hp: 0, moves: m.moves.slice() };
+    if (m.shiny) mon.shiny = true;
     if (m.nick) mon.nick = m.nick;
     mon.hp = stats(mon).hp;
     noteCaught(mon.sp);
@@ -1995,6 +2137,7 @@
     const foes = t.team.filter(knownMon).map((m) => {
       const mon = { sp: m.sp, level: m.level, exp: m.exp, hp: 0, moves: m.moves.slice() };
       if (m.nick) mon.nick = m.nick;
+      if (m.shiny) mon.shiny = true;
       mon.hp = stats(mon).hp;
       return mon;
     });
@@ -2249,7 +2392,7 @@
     for (;;) {
       const opts = G.party.map((m) => ({
         label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level, badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] }));
-      opts.push({ label: 'เมนูอื่น ๆ', sub: 'ตารางแพ้ธาตุ · ออนไลน์ / อันดับ · คำขอพัฒนาเกม · เปลี่ยนชื่อ' });
+      opts.push({ label: 'เมนูอื่น ๆ' + (dailyReady() ? '  ✦' : ''), sub: 'สมุดมอนสเตอร์ · ภารกิจรายวัน · ตารางแพ้ธาตุ · ออนไลน์ / อันดับ' });
       const i = await choose(opts, {
         x: 50, y: 24, w: 380, rowH: 30, cancellable: true, start: at,
         title: G.party.length ? 'ทีมของ' + (G.name || DEFAULT_NAME) + '  (เลือกเพื่อดูข้อมูล)' : 'ยังไม่มีมอนสเตอร์ในทีม',
@@ -2258,9 +2401,14 @@
       if (i < 0) break;
       at = i;
       if (i === G.party.length) {          // more: the type table, online, renaming
-        const k = await choose(['ดูตารางแพ้ธาตุ', ONLINE.loggedIn ? 'ออนไลน์ / อันดับ (' + ONLINE.username + ')' : 'ออนไลน์ / อันดับ',
+        const k0 = await choose(['สมุดมอนสเตอร์  (' + G.caught.length + '/' + DEX_LIST.length + ')',
+          'ภารกิจรายวัน' + (dailyReady() ? '  (มีรางวัล!)' : ''), 'ดูตารางแพ้ธาตุ',
+          ONLINE.loggedIn ? 'ออนไลน์ / อันดับ (' + ONLINE.username + ')' : 'ออนไลน์ / อันดับ',
           'เปลี่ยนชื่อตัวละคร', G.flags.hideGoal ? 'แสดงเป้าหมายบนจอ' : 'ซ่อนเป้าหมายบนจอ', 'คำขอพัฒนาเกม', 'กลับ'],
-          { x: 130, y: 80, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
+          { x: 130, y: 36, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
+        if (k0 === 0) { await dexScreen(); continue; }
+        if (k0 === 1) { await dailyScreen(); continue; }
+        const k = k0 - 2;
         if (k === 0) { ui.chart = true; await anyKey(); ui.chart = false; }
         else if (k === 1) await onlineMenu(false);
         else if (k === 2 && (await askHeroName(false))) await say('เปลี่ยนชื่อเป็น {ชื่อ} แล้ว');
@@ -2299,7 +2447,7 @@
     let roll = Math.random() * table.reduce((n, x) => n + x[1], 0);
     let sp = table[0][0];
     for (const [s, w] of table) { if (roll < w) { sp = s; break; } roll -= w; }
-    return makeMon(sp, e.levels[0] + rand(e.levels[1] - e.levels[0] + 1));
+    return maybeShiny(makeMon(sp, e.levels[0] + rand(e.levels[1] - e.levels[0] + 1)));
   }
   async function wildEncounter(area) {
     // stage 1 only: the legendary monster comes down once, early on
@@ -2309,17 +2457,17 @@
     }
     if (Math.random() < ZODIAC_CHANCE) {
       const e = ENCOUNTERS[area];
-      await battle([makeMon(ZODIAC[rand(ZODIAC.length)], e.levels[1] + ZODIAC_LEVEL_UP)], null, { zodiac: true });
+      await battle([maybeShiny(makeMon(ZODIAC[rand(ZODIAC.length)], e.levels[1] + ZODIAC_LEVEL_UP))], null, { zodiac: true });
       return;
     }
     if (XM.on && Math.random() < CHRISTMAS.iceChance) {
       const e = ENCOUNTERS[area], lv = e.levels[0] + rand(e.levels[1] - e.levels[0] + 1);
-      await battle([makeMon(lv >= 30 ? 'fawn2' : 'fawn', lv)], null);
+      await battle([maybeShiny(makeMon(lv >= 30 ? 'fawn2' : 'fawn', lv))], null);
       return;
     }
     if (LK.on && Math.random() < LOY_KRATHONG.ghostChance) {
       const e = ENCOUNTERS[area], lv = e.levels[0] + rand(e.levels[1] - e.levels[0] + 1);
-      const foe = makeMon(lv >= 20 ? 'krathong2' : 'krathong', lv);
+      const foe = maybeShiny(makeMon(lv >= 20 ? 'krathong2' : 'krathong', lv));
       const result = await battle([foe], null);
       if ((result === 'win' || result === 'caught') && LK.f('kit') && !LK.f('done')) {
         const n = Math.min(LOY_KRATHONG.ghosts, (LK.f('ghost') || 0) + 1);
@@ -2386,6 +2534,11 @@
       await say('เลเวลของมันคือ ∞ ... พลังที่ไม่มีที่สิ้นสุด');
     } else {
       await tween(300, (t) => { bt.spr.foe.dx = 220 * (1 - t); });
+      if (bt.foe.shiny) {
+        AUDIO.sfx('rare');
+        for (let i = 0; i < 2; i++) { await tween(90, (t) => { ui.flash = 0.5 * t; }); await tween(90, (t) => { ui.flash = 0.5 * (1 - t); }); }
+        await say('✦ ประกายวิบวับ! ' + nm(bt.foe) + 'ตัวนี้มีสีพิเศษ ✦\nหายากมาก (1 ใน ' + Math.round(1 / SHINY_CHANCE) + ') จับไว้ให้ได้!');
+      }
       const tier = SPECIES[bt.foe.sp].rarity;
       if (tier === 'zodiac') {
         AUDIO.sfx('rare');
@@ -2396,8 +2549,9 @@
         if (tier === 'rare') AUDIO.sfx('rare');
         await say((tier === 'rare' ? '✦ มอนสเตอร์หายาก! ' : '') + nm(bt.foe) + 'ป่าปรากฏตัว!');
       }
-      noteSeen();
+      noteSeen(bt.foe.sp);
     }
+    if (trainer) noteSeen(bt.foe.sp);
     tween(260, (t) => { bt.spr.me.dx = -220 * (1 - t); });
     await say('{ชื่อ} : ลุยเลย ' + nm(bt.me) + '!');
 
@@ -2439,6 +2593,7 @@
       const other = side === 'me' ? 'foe' : 'me';
       const att = bt[side], def = bt[other], mv = MOVES[mvId];
       startCooldown(att, mvId);
+      if (side === 'me' && !opts.pvp) dailyTick('move', mv.type);
       await say((side === 'me' ? nm(att) : foeName()) + 'ใช้ท่า' + mv.name + '!');
       const dir = side === 'me' ? 1 : -1, s = bt.spr[side], hit = bt.spr[other];
       await tween(110, (t) => { s.dx = dir * 20 * t; s.dy = -dir * 9 * t; });
@@ -2532,6 +2687,7 @@
       bt.evo.showNew = true; bt.fx = null;
       noteCaught(m.sp);
       await tween(420, (t) => { ui.flash = 1 - t; });
+      await claimDex();
       AUDIO.sfx('fanfare');
       await say('ยินดีด้วย! ' + oldName + 'วิวัฒนาการเป็น' + SPECIES[m.sp].name + 'แล้ว!');
       // moves of the new form learned at a level already passed (it evolves late, at Lv.20 / 30)
@@ -2556,13 +2712,14 @@
     // After the foe falls. Returns true when the battle is won.
     async function afterFoeFaint() {
       await faint('foe');
+      if (!opts.pvp) dailyTick('type', SPECIES[bt.foe.sp].type);
       // during the Loy Krathong festival, beating a wild ghost krathong gives double experience
       const lkBonus = LK.on && !trainer && !opts.pvp && /^krathong/.test(bt.foe.sp);
       if (lkBonus) { AUDIO.sfx('levelup'); await say('เทศกาลลอยกระทง : ปราบกระทงผี ได้รับค่าประสบการณ์ x2!'); }
       if (!opts.pvp) await gainExp(bt.me, Math.floor(50 * bt.foe.level / 5 * (trainer ? 1.5 : 1)) * (lkBonus ? 2 : 1));
       const next = bt.foes.find((m) => m.hp > 0);
       if (!next) return true;
-      bt.foe = next; bt.hp.foe = next.hp;
+      bt.foe = next; bt.hp.foe = next.hp; noteSeen(next.sp);
       bt.spr.foe = { dx: 220, dy: 0, alpha: 1, blink: false };
       tween(260, (t) => { bt.spr.foe.dx = 220 * (1 - t); });
       await say(trainer.name + 'ส่ง' + nm(next) + 'ออกมา!');
@@ -2739,6 +2896,7 @@
           AUDIO.music(null); AUDIO.sfx('caught');
           await say('จับ' + nm(bt.foe) + 'ได้แล้ว!');
           noteCaught(bt.foe.sp);
+          dailyTick('catch');
           if (await yesNo('จะตั้งชื่อเล่นให้' + nm(bt.foe) + 'ไหม?')) await askNick(bt.foe);
           if (G.party.length < PARTY_MAX) G.party.push(bt.foe);
           else {
@@ -2746,6 +2904,7 @@
             await say('ทีมเต็มแล้ว ' + nm(bt.foe) + 'ถูกส่งไปที่กล่องฝากมอนสเตอร์\n(เปิดกล่องได้ที่คอมพิวเตอร์ศูนย์วิจัย หรือเครื่องในศูนย์รักษา)');
           }
           result = 'caught';
+          await claimDex();
         } else {
           bt.capsule = null;
           await tween(200, (t) => { bt.spr.foe.alpha = t; });
@@ -2797,12 +2956,13 @@
       setMap(spot.map);
       placePlayer(spot);
     }
+    if (result === 'win' && !trainer && !opts.pvp) dailyTick('wild');
     save();
     await fadeTo(0, 240);
     if (result === 'lose' && !opts.pvp) await say('พยาบาลช่วยฟื้นพลังให้มอนสเตอร์ทุกตัวแล้ว');
     return result;
   }
-  function noteSeen() { /* reserved for a monster journal */ }
+  function noteSeen(sp) { if (G && Array.isArray(G.seen) && SPECIES[sp] && !G.seen.includes(sp)) G.seen.push(sp); }
 
   // Attack effects: small pixel particles drawn over the target, one look per move type.
   // fx = { type, x, y (centre of the target), t (0..1), strong }
@@ -2997,7 +3157,8 @@
       if (s.blink || s.alpha <= 0) return;
       b.globalAlpha = Math.max(0, Math.min(1, s.alpha));
       // sprites are drawn at twice their size; evolved forms have bigger sprites and stand a little lower
-      const im = IMG['monsters/' + SPECIES[m.sp].img + (back ? '_back' : '')];
+      const imName = 'monsters/' + SPECIES[m.sp].img + (back ? '_back' : '');
+      const im = m.shiny ? shinyImg(imName) : IMG[imName];
       const w = im.width * 2, h = im.height * 2, drop = Math.round((h - 128) / 4);
       let top = SPOT[side].y + drop - h;
       if (side === 'foe') top = Math.max(4, top);
@@ -3071,6 +3232,18 @@
         ctx.fillStyle = '#efe6c8'; roundRect(cx + 1, cy + 1, cellW - 2, m.rowH - 2, 4); ctx.fill();
         text('▶', cx + 5, mid - 1, 9, '#c0442f');
       }
+      if (o.icon) {                            // a picture cell: the monster, its number and name below
+        const im = o.silhouette ? silhouette(o.icon) : IMG[o.icon];
+        const k = 34 / Math.max(im.width, im.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = o.faded ? 0.45 : 1;
+        ctx.drawImage(im, cx + cellW / 2 - im.width * k / 2, cy + 37 - im.height * k, im.width * k, im.height * k);
+        ctx.globalAlpha = 1;
+        const t = fitText(o.label, cellW - 8, 10, false, 9);
+        text(t.s, cx + cellW / 2, cy + 50, t.px, o.caughtMark ? '#2b2420' : '#8a8478', 'center');
+        if (o.caughtMark) text('●', cx + cellW - 10, cy + 12, 8, '#c0442f', 'center');
+        return;
+      }
       let room = cellW - 26;
       if (o.badge) { setFont(10, true); room -= ctx.measureText(TYPES[o.badge].name).width + 18; }
       if (o.right) { setFont(11); room -= ctx.measureText(o.right).width + 6; }
@@ -3129,7 +3302,7 @@
     const lvW = ctx.measureText(lv).width;
     setFont(10, true);
     const badgeW = ctx.measureText(TYPES[SPECIES[m.sp].type].name).width + 10;
-    const t = fitText(nm(m), right - x - lvW - badgeW - 14, 13, true, 10);
+    const t = fitText((m.shiny ? '✦' : '') + nm(m), right - x - lvW - badgeW - 14, 13, true, 10);
     text(t.s, x, y, t.px, '#2b2420', 'left', true);
     badge(SPECIES[m.sp].type, x + 6 + ctx.measureText(t.s).width, y - 2);
     text(lv, right, y, gold ? 13 : 11, gold ? '#c08a12' : '#5a5048', 'right', gold);
@@ -3165,13 +3338,13 @@
     const sp = SPECIES[m.sp], st = stats(m), links = typeLinks(sp.type);
     box(40, 12, 400, 296);
     ctx.fillStyle = '#e9f0d8'; roundRect(52, 24, 100, 100, 6); ctx.fill();
-    const im = IMG['monsters/' + sp.img], k = 96 / Math.max(im.width, im.height);
+    const im = m.shiny ? shinyImg('monsters/' + sp.img) : IMG['monsters/' + sp.img], k = 96 / Math.max(im.width, im.height);
     ctx.imageSmoothingEnabled = false;
     if (hasAura(m.sp)) drawAura(ctx, m.sp, im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
     ctx.drawImage(im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
     setFont(12); const lvW = ctx.measureText('Lv.' + m.level).width;
     setFont(10, true); const badgeW = ctx.measureText(TYPES[sp.type].name).width + 10;
-    const cardName = fitText(m.nick ? m.nick + ' (' + sp.name + ')' : sp.name, 428 - 164 - lvW - badgeW - 16, 15, true, 11);
+    const cardName = fitText((m.shiny ? '✦ ' : '') + (m.nick ? m.nick + ' (' + sp.name + ')' : sp.name), 428 - 164 - lvW - badgeW - 16, 15, true, 11);
     text(cardName.s, 164, 42, cardName.px, '#2b2420', 'left', true);
     badge(sp.type, 170 + ctx.measureText(cardName.s).width, 40);
     text('Lv.' + m.level, 428, 42, 12, '#5a5048', 'right');
@@ -3306,6 +3479,7 @@
     }
     if (ui.msg) ui.msg.shown += dt * 48;
     if (ui.banner && (ui.banner.t += dt) > 2.6) ui.banner = null;
+    if (!ui.banner && mode === 'world' && toasts.length && !ui.msg) ui.banner = { text: toasts.shift(), t: 0 };
     if (goalUi.glow > 0) goalUi.glow = Math.max(0, goalUi.glow - dt);
     updateVirtual(dt);
     if (mode === 'world') updateWorld(dt);
