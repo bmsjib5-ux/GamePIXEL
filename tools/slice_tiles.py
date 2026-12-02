@@ -601,6 +601,13 @@ if os.path.exists(os.path.join(SRC, "tileset_objects.png")):
         ks = min(32 / (kb[2] - kb[0]), 64 / (kb[3] - kb[1]))
         objects["box_kiosk"] = on_canvas(reduce_palette(resample(k, kb, max(1, round((kb[2] - kb[0]) * ks)),
                                                               max(1, round((kb[3] - kb[1]) * ks))), 24), 32, 64)
+    # the Challenge Tower, drawn on its own sheet: three tiles wide, five tall
+    if os.path.exists(os.path.join(SRC, "object_tower.png")):
+        k = despeckle(load("object_tower.png"))
+        kb = piece_grid(k, 1, 1)[0]
+        ks = min(96 / (kb[2] - kb[0]), 160 / (kb[3] - kb[1]))
+        objects["tower"] = on_canvas(reduce_palette(resample(k, kb, max(1, round((kb[2] - kb[0]) * ks)),
+                                                          max(1, round((kb[3] - kb[1]) * ks))), 32), 96, 160)
     objects.update(bridge_layers)   # the decks alone, to lay over any water tile
     obj_sheet = pack(objects, "objects", "tileset_objects")
     print("objects:", len(objects))

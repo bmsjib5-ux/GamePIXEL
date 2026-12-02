@@ -639,6 +639,21 @@ const DEX_REWARDS = [
   [60, [['capsule_gold', 20], ['gold', 15000]], 'แคปซูลทอง 20 ลูก และเหรียญทอง 15000 ทอง'],
 ];
 
+// ---- The Challenge Tower (opens with the Fire Gym's badge): one trainer per floor, no top floor.
+// Every 5th floor is a boss; checkpoints let a new run start at floor 1, 6, 11, ...
+const TOWER = {
+  level: (f) => Math.min(55, 34 + f),                     // the foes' level on floor f
+  size: (f) => Math.min(6, f < 10 ? 3 : f < 20 ? 4 : f < 30 ? 5 : 6),
+  gold: (f) => 100 + 20 * f,                              // on top of the usual prize money
+  // boss rewards, the first time a floor is cleared: every 5th floor, and more every 10th
+  boss5: [['capsule_gold', 2], ['potion_plus', 3]], boss5Text: 'แคปซูลทอง 2 ลูก และยาชั้นดี 3 ขวด',
+  boss10: [['stone_rock', 1], ['stone_water', 1], ['gold', 2000]], boss10Text: 'หินวิวัฒน์ศิลาและวารีอย่างละก้อน และเหรียญทอง 2000 ทอง',
+  titles: ['นักสู้หอคอย', 'จอมยุทธ์พเนจร', 'นักล่ามอนสเตอร์', 'ศิษย์สำนักหอคอย', 'นักผจญภัย'],
+  sheets: ['chars/npc_gym_hiker', 'chars/npc_gym_kid', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
+           'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_gym4_cook', 'chars/npc_gym4_ranger'],
+  bossSheets: ['chars/npc_gym_leader', 'chars/npc_gym2_leader', 'chars/npc_gym3_leader', 'chars/npc_gym4_leader'],
+};
+
 // ---- Daily missions: three each day (the same three for everyone on that day), reset at midnight.
 const DAILY = {
   kinds: [

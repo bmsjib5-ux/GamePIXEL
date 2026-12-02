@@ -865,7 +865,7 @@ function buildSpring() {
   for (let c = 0; c < T8_W; c++) if (c < 13 || c > 17) block(c, 0);
   for (let c = 2; c < 28; c++) if (c < 14 || c > 16) object('fence_h', c, 39);
 
-  for (const [c, r] of [[12, 10], [18, 10], [9, 14], [21, 20], [26, 20], [3, 37], [21, 36], [24, 33], [12, 21]]) {
+  for (const [c, r] of [[12, 10], [18, 10], [9, 14], [21, 20], [26, 20], [3, 37], [12, 21]]) {
     object(rng() < 0.5 ? 'boulder' : 'rocks', c, r);
   }
   object('well', 12, 17, { id: 'spring' });
@@ -878,6 +878,10 @@ function buildSpring() {
   object('signpost_thai', 17, 2, { id: 'sign_t8_top' });
   object('signpost_thai', 13, 14, { id: 'sign_t8_rest' });
   object('signpost_thai', 13, 34, { id: 'sign_t8_gym' });
+  // the Challenge Tower: its door is the bottom row; the rows above are its walls
+  object('tower', 22, 36, { id: 'tower_gate' });
+  for (let r = 33; r <= 35; r++) for (let c = 22; c <= 24; c++) block(c, r);
+  object('signpost_thai', 25, 37, { id: 'sign_t8_tower' });
   object('signpost_thai', 17, 38, { id: 'sign_t8_end' });
   object('crate', 27, 10, { id: 't8_crate_a' });
   object('crate', 26, 37, { id: 't8_crate_b' });
