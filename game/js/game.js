@@ -72,7 +72,7 @@
     });
   }
   function allImages() {
-    const names = ['terrain', 'battle_bg', 'chars/hero', 'chars/npc_researcher', 'chars/npc_rival',
+    const names = ['terrain', 'battle_bg', 'chars/hero', 'chars/hero_xmas', 'chars/npc_researcher', 'chars/npc_rival',
       'chars/npc_shopkeeper', 'chars/npc_healer', 'chars/rival_large',
       'chars/npc_gym_leader', 'chars/npc_gym_hiker', 'chars/npc_gym_kid',
       'chars/npc_gym2_leader', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
@@ -643,7 +643,7 @@
         n.c * TS - camX, (n.r + 1) * TS - 48 - camY, 32, 48) });
     }
     const frame = pl.moving ? Math.floor(pl.walk / (STEP / 2)) % 4 : 0;
-    list.push({ sortY: py + TS - 1, draw: () => b.drawImage(IMG['chars/hero'], frame * 32, DIRS[pl.dir][2] * 48, 32, 48,
+    list.push({ sortY: py + TS - 1, draw: () => b.drawImage(IMG[heroSheet()], frame * 32, DIRS[pl.dir][2] * 48, 32, 48,
       Math.round(px) - camX, Math.round(py) + TS - 48 - camY, 32, 48) });
     list.sort((a, c) => a.sortY - c.sortY);
     for (const e of list) e.draw();
@@ -977,6 +977,13 @@
         save();
       } else if (!XM.f('done')) {
         await say('ยังขาดอีก ' + (CHRISTMAS.boxes.length - XM.found()) + ' กล่อง\nดูบนเป้าหมายด้านบนจอว่ายังเหลือที่ไหนบ้างนะ');
+      }
+      if (XM.f('start') && !G.flags.outfit_xmas) {
+        G.flags.outfit_xmas = true; AUDIO.sfx('fanfare');
+        await say('อ้อ! ลุงมีของขวัญพิเศษให้ด้วยนะ\nชุดคริสต์มาสสีแดง หมวกขนฟู อุ่นสบายเลยล่ะ');
+        await say('ได้รับชุดคริสต์มาส!\n(เปลี่ยนชุดได้ที่เมนูทีม → เมนูอื่น ๆ → เปลี่ยนชุด)');
+        if (await yesNo('จะใส่ชุดคริสต์มาสเลยไหม?')) { G.outfit = 'xmas'; await say('โฮ่ โฮ่ โฮ่! เหมาะกับเธอมากเลย'); }
+        save();
       }
       if (XM.f('day') !== LK.today()) {
         const [id, n, label] = CHRISTMAS.gifts[rand(CHRISTMAS.gifts.length)];
@@ -2019,6 +2026,22 @@
     }
   }
 
+  // ---- outfits: the hero's clothes. Each is kept for good once given; "outfit" is the one worn.
+  const OUTFITS = [{ id: null, name: 'ชุดปกติ', sheet: 'chars/hero' },
+                   { id: 'xmas', name: 'ชุดคริสต์มาส', sheet: 'chars/hero_xmas', flag: 'outfit_xmas' }];
+  const heroSheet = () => { const o = G && OUTFITS.find((x) => x.id && x.id === G.outfit && G.flags[x.flag]); return o ? o.sheet : 'chars/hero'; };
+  const ownedOutfits = () => OUTFITS.filter((o) => !o.flag || (G && G.flags[o.flag]));
+  async function wardrobe() {
+    const list = ownedOutfits();
+    const i = await choose(list.map((o) => ({ label: o.name, right: (G.outfit || null) === o.id ? 'ใส่อยู่' : '' })),
+      { x: 150, y: 90, w: 180, rowH: 26, cancellable: true, title: 'เปลี่ยนชุด',
+        onMove: (k) => { ui.portrait = null; void k; } });
+    if (i < 0) return;
+    G.outfit = list[i].id; save();
+    AUDIO.sfx('confirm');
+    await say('เปลี่ยนเป็น' + list[i].name + 'แล้ว!');
+  }
+
   const monText = (m) => m.nick ? m.nick + ' (' + SPECIES[m.sp].name + ')' : SPECIES[m.sp].name;
   // only monsters this version of the game knows can arrive
   const knownMon = (m) => !!(m && SPECIES[m.sp] && Array.isArray(m.moves) && m.moves.every((id) => MOVES[id]));
@@ -2402,13 +2425,15 @@
       at = i;
       if (i === G.party.length) {          // more: the type table, online, renaming
         const k0 = await choose(['สมุดมอนสเตอร์  (' + G.caught.length + '/' + DEX_LIST.length + ')',
-          'ภารกิจรายวัน' + (dailyReady() ? '  (มีรางวัล!)' : ''), 'ดูตารางแพ้ธาตุ',
+          'ภารกิจรายวัน' + (dailyReady() ? '  (มีรางวัล!)' : ''),
+          { label: 'เปลี่ยนชุด', disabled: ownedOutfits().length < 2 }, 'ดูตารางแพ้ธาตุ',
           ONLINE.loggedIn ? 'ออนไลน์ / อันดับ (' + ONLINE.username + ')' : 'ออนไลน์ / อันดับ',
           'เปลี่ยนชื่อตัวละคร', G.flags.hideGoal ? 'แสดงเป้าหมายบนจอ' : 'ซ่อนเป้าหมายบนจอ', 'คำขอพัฒนาเกม', 'กลับ'],
-          { x: 130, y: 36, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
+          { x: 130, y: 22, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
         if (k0 === 0) { await dexScreen(); continue; }
         if (k0 === 1) { await dailyScreen(); continue; }
-        const k = k0 - 2;
+        if (k0 === 2) { await wardrobe(); continue; }
+        const k = k0 - 3;
         if (k === 0) { ui.chart = true; await anyKey(); ui.chart = false; }
         else if (k === 1) await onlineMenu(false);
         else if (k === 2 && (await askHeroName(false))) await say('เปลี่ยนชื่อเป็น {ชื่อ} แล้ว');

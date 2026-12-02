@@ -177,6 +177,8 @@ def walk_sheet(src, prefix, folder, colors=32):
 
 sheet = walk_sheet("hero_walk_sheet.png", "hero", "hero")
 npc_walks = []
+if os.path.exists(os.path.join(SRC, "hero_xmas_walk_sheet.png")):      # the hero's Christmas outfit
+    npc_walks.append(walk_sheet("hero_xmas_walk_sheet.png", "hero_xmas", "hero_xmas"))
 for who in ["researcher", "rival", "shopkeeper", "healer", "gym_leader", "gym_hiker", "gym_kid",
             "gym2_leader", "gym2_rower", "gym2_swimmer", "gym3_leader", "gym3_picker", "gym3_climber", "loykrathong", "christmas", "gym4_leader", "gym4_cook", "gym4_ranger"]:
     if os.path.exists(os.path.join(SRC, f"npc_{who}_walk_sheet.png")):
