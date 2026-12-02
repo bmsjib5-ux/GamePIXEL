@@ -891,18 +891,86 @@ function buildSpring() {
   m.npcs.push({ id: 'r8_hiker', sheet: 'chars/npc_gym_hiker', c: 13, r: 6, dir: 'right' });
   m.npcs.push({ id: 'r8_picker', sheet: 'chars/npc_gym3_picker', c: 17, r: 26, dir: 'left' });
   m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'bay', dc: 0, r: T7_H - 1 } });
-  m.exits.push({ side: 'down', c0: 14, c1: 16, to: null, need: 'badge4',
-                 lockedText: 'ทางออกจากหุบถูกปิดไว้: "ผู้ที่จะผ่านต้องมีเหรียญเพลิง"\nไปท้าประลองที่ยิมเพลิงทางตะวันตกเฉียงใต้ก่อน',
-                 soonText: 'เหรียญเพลิงส่องประกาย ทางไปด่าน 9 เปิดแล้ว!\nแต่ด่าน 9 ยังอยู่ระหว่างสร้าง จะตามมาในเวอร์ชันถัดไป' });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: { map: 'field', dc: 0, r: 0 }, need: 'badge4',
+                 lockedText: 'ทางออกจากหุบถูกปิดไว้: "ผู้ที่จะผ่านต้องมีเหรียญเพลิง"\nไปท้าประลองที่ยิมเพลิงทางตะวันตกเฉียงใต้ก่อน' });
+  return m;
+}
+
+// Stage 9: the Sunflower Fields. An old farm with a windmill on the west side, golden sunflower
+// fields full of new monsters, and the rival waiting at the far end. Beating him clears stage 9;
+// stage 10 is not built yet.
+const T9_W = 30, T9_H = 40;
+function buildField() {
+  const rng = seededRandom(20261127);
+  const B = mapBuilder('field', T9_W, T9_H, 'grass');
+  const m = B.m, ground = m.ground, block = B.block;
+  m.title = 'ด่าน 9  ทุ่งทานตะวัน';
+  for (let r = 0; r < T9_H; r++) for (let c = 0; c < T9_W; c++) {
+    const v = rng();
+    ground[r][c] = v < 0.62 ? 'grass' : v < 0.86 ? 'grass_tufts' : v < 0.93 ? 'grass_white_flowers' : 'grass_color_flowers';
+  }
+  const put = (layout) => { for (const [k, name] of layout) { const [c, r] = k.split(',').map(Number); ground[r][c] = name; } };
+
+  put(stripLayout('path', rect(14, 0, 16, 39), cells(line(9, 21, 13, 21)), true, T9_W, T9_H));
+  put(autotile('plaza', rect(3, 17, 12, 20), false, T9_W, T9_H));              // the farmyard
+
+  // the sunflower fields (golden), and rough grass further south
+  const grass = [[rect(2, 2, 11, 8), 'route_q', 'tall_rice_gold'], [rect(18, 2, 27, 13), 'route_q', 'tall_rice_gold'],
+                 [rect(2, 23, 11, 33), 'route_r'], [rect(18, 17, 27, 30), 'route_r', 'tall_rice_gold']];
+  for (const [set, area, tile] of grass) {
+    for (const k of set) { const [c, r] = k.split(',').map(Number); ground[r][c] = tile || 'tall_grass'; m.tall.set(k, area); }
+  }
+  blockTerrain(m, block);
+  decoBuilding(B, 'windmill', 5, 15);
+  decoBuilding(B, 'house_red', 10, 15);
+
+  const object = (name, c, r, opts) => B.sprite('objects', name, c, r, opts);
+  const treeKinds = ['tree_round', 'tree_apple', 'tree_orange', 'banana_tree', 'tree_mango'];
+  const pick = () => treeKinds[Math.floor(rng() * treeKinds.length)];
+  for (let c = 0; c < T9_W; c += 2) if (c < 12 || c > 16) object(pick(), c, 0);
+  for (let r = 2; r < T9_H; r += 2) { object(pick(), 0, r); object(pick(), 28, r); }
+  for (let r = 0; r < T9_H; r++) { block(0, r); block(1, r); block(28, r); block(29, r); }
+  for (let c = 0; c < T9_W; c++) if (c < 13 || c > 17) block(c, 0);
+  for (let c = 2; c < 28; c++) if (c < 14 || c > 16) object('fence_h', c, 39);
+  // fences along the fields
+  for (let c = 18; c <= 27; c++) object('fence_h', c, 14);
+  for (let c = 2; c <= 11; c++) object('fence_h', c, 9);
+
+  // the farmyard
+  object('well', 4, 19, { id: 'spring' });
+  object('box_kiosk', 7, 18, { id: 'box_kiosk' });   // monster storage kiosk
+  object('haystack', 11, 18); object('haystack', 12, 20);
+  object('ox_cart', 3, 21); object('baskets', 6, 20); object('water_jar', 10, 17);
+  object('lamp_post', 3, 17); object('lamp_post', 12, 17);
+  object('spirit_house', 2, 22, { id: 'spirit_house' });
+  object('sala', 19, 33, { id: 'sala' });
+  object('bench', 22, 35);
+  for (const [c, r] of [[12, 22], [3, 36], [9, 36], [20, 32], [26, 34], [24, 37]]) object(rng() < 0.5 ? 'bush' : 'rocks', c, r);
+  object('signpost_thai', 17, 2, { id: 'sign_t9_top' });
+  object('signpost_thai', 13, 17, { id: 'sign_t9_farm' });
+  object('signpost_thai', 17, 38, { id: 'sign_t9_end' });
+  object('crate', 27, 32, { id: 't9_crate_a' });
+  object('crate', 2, 37, { id: 't9_crate_b' });
+
+  m.things.sort((a, b) => a.sortY - b.sortY);
+  m.npcs.push({ id: 'vendor', sheet: 'chars/npc_shopkeeper', c: 9, r: 19, dir: 'down' });
+  m.npcs.push({ id: 'r9_farmer', sheet: 'chars/npc_gym4_cook', c: 13, r: 10, dir: 'right' });
+  m.npcs.push({ id: 'r9_kid', sheet: 'chars/npc_gym_kid', c: 17, r: 26, dir: 'left' });
+  m.npcs.push({ id: 'rival6', sheet: 'chars/npc_rival', c: 15, r: 36, dir: 'up' });
+  m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'spring', dc: 0, r: T8_H - 1 } });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: null, need: 'stage9',
+                 lockedText: 'พายุยืนขวางทางออกจากทุ่งอยู่\nต้องประลองชนะเขาก่อนจึงจะผ่านไปได้',
+                 soonText: 'ทางไปด่าน 10 เปิดแล้ว!\nแต่ด่าน 10 ยังอยู่ระหว่างสร้าง จะตามมาในเวอร์ชันถัดไป' });
   return m;
 }
 
 
 
 
+
 function buildMaps() {
   const maps = { village: buildVillage(), route1: buildRoute1(), route2: buildRoute2(), town: buildTown(),
-                 ruins: buildRuins(), doi: buildDoi(), bay: buildBay(), spring: buildSpring() };
+                 ruins: buildRuins(), doi: buildDoi(), bay: buildBay(), spring: buildSpring(), field: buildField() };
   for (const id of Object.keys(ROOMS)) maps[id] = buildRoom(id);
   if (christmasOn()) {
     for (const [map, c, r] of CHRISTMAS.boxes) { maps[map].interact.set(cellKey(c, r), 'xm_box'); maps[map].blocked[r * maps[map].w + c] = 1; }

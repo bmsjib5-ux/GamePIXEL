@@ -122,6 +122,15 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // moves of the sunflower-field monsters (stage 9)
+  sun_petal:     { name: 'กลีบตะวัน',          type: 'leaf',     power: 55 },
+  solar_bloom:   { name: 'ทานตะวันบานสะพรั่ง', type: 'leaf',     power: 85 },
+  honey_sting:   { name: 'เหล็กในน้ำผึ้ง',     type: 'wind',     power: 55 },
+  swarm_gale:    { name: 'พายุฝูงผึ้ง',         type: 'wind',     power: 85 },
+  cat_claw:      { name: 'ข่วนวิเชียร',         type: 'normal',   power: 55 },
+  lucky_pounce:  { name: 'ตะครุบนำโชค',        type: 'normal',   power: 85 },
+  straw_curse:   { name: 'คำสาปฟาง',           type: 'ghost',    power: 55 },
+  crow_storm:    { name: 'ฝูงกาอาถรรพ์',       type: 'ghost',    power: 85 },
   // moves of the hot-spring monsters (stage 8)
   ember_peck:    { name: 'จิกถ่านแดง',       type: 'fire',     power: 55 },
   blaze_tail:    { name: 'หางไฟลุกโชน',     type: 'fire',     power: 80 },
@@ -477,6 +486,19 @@ SPECIES.boar = { name: 'หมูป่าลาวา', type: 'rock', img: 'wil
 SPECIES.mushroom = { name: 'เห็ดไอร้อน', type: 'leaf', img: 'wild_leaf_mushroom', rarity: 'common',
                      hp: 76, atk: 64, def: 72, spd: 52,
                      moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'spore_steam'], [34, 'mycel_bloom']] };
+// ---- The monsters of the Sunflower Fields (stage 9): late-game, and they do not evolve.
+SPECIES.sunflower = { name: 'ทานตะวันน้อย', type: 'leaf', img: 'wild_leaf_sunflower', rarity: 'common',
+                      hp: 74, atk: 70, def: 70, spd: 62,
+                      moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'sun_petal'], [38, 'solar_bloom']] };
+SPECIES.bee = { name: 'ผึ้งหลวงลมทอง', type: 'wind', img: 'wild_wind_bee', rarity: 'uncommon',
+                hp: 62, atk: 80, def: 58, spd: 92,
+                moves: [[1, 'tackle'], [1, 'breeze'], [1, 'honey_sting'], [38, 'swarm_gale']] };
+SPECIES.catsiam = { name: 'แมววิเชียรมาศ', type: 'normal', img: 'wild_normal_catsiam', rarity: 'rare',
+                    hp: 72, atk: 84, def: 64, spd: 90,
+                    moves: [[1, 'tackle'], [1, 'cat_claw'], [1, 'star_roar'], [38, 'lucky_pounce']] };
+SPECIES.scarecrow = { name: 'หุ่นไล่กาหลอน', type: 'ghost', img: 'wild_ghost_scarecrow', rarity: 'uncommon',
+                      hp: 80, atk: 76, def: 74, spd: 56,
+                      moves: [[1, 'tackle'], [1, 'candle_wisp'], [1, 'straw_curse'], [38, 'crow_storm']] };
 const ZODIAC_CHANCE = 0.01, ZODIAC_LEVEL_UP = 2, ZODIAC_FLEE = 0.10;
 
 const STARTERS = ['lamb', 'narwhal', 'pangolin'];
@@ -534,6 +556,11 @@ const ENCOUNTERS = {
                                        ['kingfisher2', 8], ['durian2', 8], ['snail2', 8], ['fawn', 3]] },
   route_p: { levels: [34, 37], table: [['boar', 14], ['macaque', 12], ['mushroom', 12], ['fireback', 6], ['kingfisher2', 8],
                                        ['tortoise3', 5], ['moth3', 5], ['beetle3', 5], ['swift2', 5]] },
+  // the Sunflower Fields (stage 9): the four field monsters, with some evolved forms
+  route_q: { levels: [38, 41], table: [['sunflower', 16], ['bee', 14], ['scarecrow', 10], ['catsiam', 4], ['rooster2', 10],
+                                       ['buffalo2', 10], ['durian2', 8], ['swift2', 6], ['fawn', 3]] },
+  route_r: { levels: [40, 43], table: [['scarecrow', 14], ['bee', 12], ['sunflower', 12], ['catsiam', 6], ['boar', 8],
+                                       ['macaque', 6], ['kite2', 8], ['moth3', 5], ['beetle3', 5], ['fireback', 3]] },
 };
 // the rival's team for the rematch at the end of Route 1: [species, level]; "starter2" is
 // the first evolution of the starter he took
@@ -579,6 +606,12 @@ const GYM4 = {
   ranger: { name: 'เจ้าหน้าที่อุทยานน้องเพลิน', flag: 'g4b', team: [['boar', 35], ['durian2', 35], ['mushroom', 36]] },
   leader: { name: 'หัวหน้ายิมเพลิง',    flag: 'badge4', team: [['kingfisher2', 37], ['frog2', 37], ['boar', 38], ['fireback', 38], ['lamb3', 40]] },
 };
+// Stage 9: the trainers of the Sunflower Fields, and the rival's full team at the far end
+const FIELD_TRAINERS = {
+  farmer: { name: 'ลุงชาวไร่ทานตะวัน', flag: 'r9t1', team: [['boar', 39], ['catsiam', 40], ['sunflower', 40]] },
+  kid:    { name: 'เด็กเลี้ยงผึ้งน้องน้ำผึ้ง', flag: 'r9t2', team: [['bee', 40], ['mushroom', 40], ['swift2', 41]] },
+};
+const RIVAL_FIELD = [['kite2', 42], ['betta2', 42], ['hermit', 43], ['fireback', 43], ['scarecrow', 44], ['starter3', 46]];
 const SPRING_TRAINERS = {
   hiker:  { name: 'นักเดินป่าแช่น้ำร้อน', flag: 'r8t1', team: [['snail2', 33], ['tortoise2', 33], ['boar', 34]] },
   picker: { name: 'สาวเก็บเห็ดน้องหอม', flag: 'r8t2', team: [['mushroom', 34], ['hyacinth2', 34], ['macaque', 35]] },

@@ -565,7 +565,7 @@
 
   // --------------------------------------------------------------- overworld
   // background tune of each map: the routes and the Rock Gym have their own, the rest share the village's
-  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4'].includes(MAP.id) ? 'route' : 'village');
+  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4', 'field'].includes(MAP.id) ? 'route' : 'village');
   function setMap(id) {
     MAP = MAPS[id] || MAPS.village;
     if (mode !== 'battle') mapMusic();
@@ -1423,7 +1423,7 @@
       'หัวหน้ายิมใช้มอนสเตอร์ไฟหลายตัว มอนสเตอร์ธาตุน้ำจะช่วยได้มาก'); },
     async gym4_leader() {
       const g = GYM4.leader;
-      if (G.flags[g.flag]) { await say('เหรียญเพลิงเหมาะกับเธอที่สุด\nทางใต้ของหุบไปด่าน 9 แต่ยังไม่เปิด รอเวอร์ชันหน้านะ'); return; }
+      if (G.flags[g.flag]) { await say('เหรียญเพลิงเหมาะกับเธอที่สุด\nทางใต้ของหุบคือทุ่งทานตะวัน (ด่าน 9) ขอให้โชคดีนะ'); return; }
       if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของเธอหมดแรงหมดแล้ว ไปดื่มน้ำพุที่จุดพักกลางหุบก่อนเถอะ'); return; }
       await say('ยินดีต้อนรับสู่ยิมเพลิง! ฉันคือเปลวแดง หัวหน้ายิมแห่งนี้\nไฟใต้หุบนี้อุ่นมาเป็นพันปีแล้ว');
       await say('ไฟให้ทั้งความอบอุ่นและพลังทำลาย\nมาดูกันว่าใจของเธอร้อนแรงพอหรือเปล่า!');
@@ -1433,7 +1433,7 @@
       G.bag.potion_plus += 5; G.bag.capsule_gold += 4; G.gold += 2500;
       await say('ยอดเยี่ยม {ชื่อ}! เปลวไฟในใจเธอลุกโชนกว่าของฉันอีก\nรับเหรียญเพลิงนี้ไป เป็นหลักฐานว่าเธอชนะยิมแห่งนี้');
       await say('ได้รับเหรียญเพลิง ยาชั้นดี 5 ขวด แคปซูลทอง 4 ลูก และเหรียญทอง 2500 ทอง!');
-      await say('ยินดีด้วย! คุณผ่านด่าน 8 แล้ว\nทางใต้ของหุบคือด่าน 9 (จะเปิดในเวอร์ชันถัดไป)');
+      await say('ยินดีด้วย! คุณผ่านด่าน 8 แล้ว\nทางใต้ของหุบคือด่าน 9 ทุ่งทานตะวัน');
       save();
     },
     async gym4_books() { await say('ตำรายิมเพลิง\n"ธาตุไฟชนะพืช ผี และน้ำแข็ง แต่แพ้ทางน้ำกับหิน"'); },
@@ -1464,7 +1464,45 @@
       await towerRun(starts[i]);
     },
     async sign_t8_tower() { await say('หอคอยท้าทาย\nชั้นไม่รู้จบ สำหรับผู้ที่ชนะยิมเพลิงแล้ว ยิ่งสูงรางวัลยิ่งมาก'); },
-    async sign_t8_end() { await say('ทางออกจากหุบ ไปด่าน 9\nต้องมีเหรียญเพลิงจากยิมจึงจะผ่านได้'); },
+    async sign_t8_end() { await say('ทางออกจากหุบ ไปทุ่งทานตะวัน (ด่าน 9)\nต้องมีเหรียญเพลิงจากยิมจึงจะผ่านได้'); },
+
+    // ---- the Sunflower Fields (stage 9)
+    async r9_farmer() { await gymTrainer(FIELD_TRAINERS.farmer, 'r9_farmer',
+      'ทานตะวันปีนี้บานสะพรั่งเต็มทุ่ง! มอนสเตอร์ของลุงก็โตเต็มที่เหมือนกัน\nมาลองฝีมือกันหน่อย',
+      'โอ้โห เก่งจริง! ลุงต้องกลับไปรดน้ำทานตะวันแล้วล่ะ',
+      'แมววิเชียรมาศชอบนอนอาบแดดในทุ่ง หายากมาก เจอเมื่อไหร่รีบจับนะ'); },
+    async r9_kid() { await gymTrainer(FIELD_TRAINERS.kid, 'r9_kid',
+      'หนูเลี้ยงผึ้งกับพ่อ ผึ้งของหนูบินเร็วกว่าลมอีกนะ!',
+      'แพ้แล้ว... ขอน้ำผึ้งปลอบใจหน่อย',
+      'หุ่นไล่กาหลอนชอบออกมาตอนกลางคืน ลองเดินในทุ่งตอนดึกดูสิพี่'); },
+    async rival6() {
+      if (G.flags.stage9) { await say('ทางใต้ของทุ่งคือด่าน 10\nแต่ได้ยินว่ายังไปไม่ได้ ไว้รอดูกันนะ!'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของนายหมดแรงหมดแล้ว ไปดื่มน้ำพุในลานฟาร์มก่อนเถอะ'); return; }
+      await say('มาถึงทุ่งทานตะวันจนได้! ดอกทานตะวันหันหน้าหาดวงอาทิตย์\nส่วนฉันหันหน้าหานาย คู่แข่งตลอดกาลของฉัน!');
+      await say('ทีมฉันครบหกตัวแล้ว เต็มกำลังที่สุดที่เคยมีมา\nคราวนี้มาสู้กันให้สุดฝีมือเลย!');
+      const team = RIVAL_FIELD.map(([sp, lv]) => makeMon(sp === 'starter3' ? RIVAL_PICK[G.flags.starter] + '3' : sp, lv));
+      const result = await battle(team, { name: 'พายุ', img: 'chars/rival_large' });
+      if (result !== 'win') return;
+      G.flags.stage9 = true;
+      G.bag.capsule_gold += 6; G.bag.potion_plus += 6; G.gold += 3000;
+      await say('...ยังแพ้อยู่ดี แต่สนุกที่สุดตั้งแต่เคยสู้กันมาเลย\nขอบใจนะที่เป็นคู่แข่งของฉัน');
+      await say('ได้รับแคปซูลทอง 6 ลูก ยาชั้นดี 6 ขวด และเหรียญทอง 3000 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 9 แล้ว\nทางใต้ของทุ่งคือด่าน 10 (จะเปิดในเวอร์ชันถัดไป)');
+      save();
+    },
+    async sign_t9_top() { await say('ทุ่งทานตะวัน\nทิศเหนือ : หุบธารน้ำร้อน   ทิศใต้ : ปลายทุ่ง'); },
+    async sign_t9_farm() { await say('ฟาร์มกังหันลม\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
+    async sign_t9_end() { await say('ปลายทุ่ง ทางไปด่าน 10\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+    async t9_crate_a() {
+      if (G.flags.t9a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t9a = true; G.bag.capsule_gold += 5; G.bag.potion_plus += 3;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 5 ลูก และยาชั้นดี 3 ขวด!'); save();
+    },
+    async t9_crate_b() {
+      if (G.flags.t9b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t9b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 2000;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 2000 ทอง!'); save();
+    },
     async t8_crate_a() {
       if (G.flags.t8a) { await say('ลังไม้ว่างเปล่า'); return; }
       G.flags.t8a = true; G.bag.capsule_gold += 4; G.bag.potion_plus += 3;
@@ -1735,7 +1773,7 @@
   }
 
   // ------------------------------------------------------------ online: account, cloud save, leaderboard
-  const STAGE_NAMES = ['ยังไม่ผ่านด่าน'].concat([1, 2, 3, 4, 5, 6, 7, 8].map((n) => 'ผ่านด่าน ' + n));
+  const STAGE_NAMES = ['ยังไม่ผ่านด่าน'].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => 'ผ่านด่าน ' + n));
   const whenText = (iso) => { try { return new Date(iso).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return String(iso); } };
   // run a network call with a "connecting" line on screen; returns null after showing the error
   async function online(fn, waitText) {
@@ -2546,13 +2584,14 @@
     { done: () => !!G.flags.badge3, where: 'doi', text: 'ขึ้นดอยหมอกเย็น แล้วท้ายิมอัสนี ชนะหัวหน้ายิมเพื่อรับเหรียญอัสนี' },
     { done: () => !!G.flags.stage7, where: 'bay', text: 'ลงจากดอยไปอ่าวดาวทะเล แล้วชนะพายุที่ปลายหาด' },
     { done: () => !!G.flags.badge4, where: 'spring', text: 'ไปหุบธารน้ำร้อนทางใต้ของอ่าว แล้วท้ายิมเพลิง ชนะหัวหน้ายิมเพื่อรับเหรียญเพลิง' },
+    { done: () => !!G.flags.stage9, where: 'field', text: 'ไปทุ่งทานตะวันทางใต้ของหุบ แล้วชนะพายุที่ปลายทุ่ง' },
   ];
   // how to get from this map to the goal's map (the stages run north to south)
-  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring'];
+  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring', 'field'];
   function questNow() {
     if (!G) return null;
     const q = QUEST.find((x) => !x.done());
-    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 9 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
+    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 10 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
     const here = MAP_ORDER.indexOf(MAP.indoor ? (ROOMS[MAP.id] && ROOMS[MAP.id].from) || 'village' : MAP.id);
     const there = MAP_ORDER.indexOf(q.where);
     const hint = MAP.indoor ? 'ออกจากอาคารก่อน' : here < 0 || there < 0 || here === there ? '' : here < there ? 'ไปทางใต้' : 'ย้อนขึ้นเหนือ';
