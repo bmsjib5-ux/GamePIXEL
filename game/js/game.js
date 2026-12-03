@@ -565,7 +565,7 @@
 
   // --------------------------------------------------------------- overworld
   // background tune of each map: the routes and the Rock Gym have their own, the rest share the village's
-  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4', 'field'].includes(MAP.id) ? 'route' : 'village');
+  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4', 'field', 'peak'].includes(MAP.id) ? 'route' : 'village');
   function setMap(id) {
     MAP = MAPS[id] || MAPS.village;
     if (mode !== 'battle') mapMusic();
@@ -590,7 +590,7 @@
         g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h);
         g.fillRect(0, h - 3, exitCol * TS, 3); g.fillRect((exitCol + 1) * TS, h - 3, w - (exitCol + 1) * TS, 3);
       }
-      if (XM.on && !MAP.indoor) snowOnGround(g, MAP);     // Christmas: a white blanket on the grass
+      if ((XM.on || MAP.snow) && !MAP.indoor) snowOnGround(g, MAP);     // Christmas: a white blanket on the grass
       groundCache[MAP.id] = cv;
     }
     groundCanvas = groundCache[MAP.id];
@@ -694,7 +694,7 @@
     const list = [];
     for (const t of MAP.things) {
       if (t.x + t.w < camX || t.x > camX + VW || t.y + t.h < camY || t.y > camY + VH) continue;
-      const im = XM.on && !MAP.indoor && t.sortY ? snowy(t.img) : IMG[t.img];      // snow on roofs and trees
+      const im = (XM.on || MAP.snow) && !MAP.indoor && t.sortY ? snowy(t.img) : IMG[t.img];      // snow on roofs and trees
       list.push({ sortY: t.sortY, draw: () => b.drawImage(im, t.x - camX, t.y - camY) });
     }
     for (const n of npcs) {
@@ -710,6 +710,10 @@
     if (!MAP.indoor) dayNight(camX, camY, px, py);
     if (LK.on && !MAP.indoor) festivalWorld(camX, camY);
     if (XM.on && !MAP.indoor) christmasWorld(camX, camY);
+    else if (MAP.snow) {                           // the Frost Peak: a cold light and gentle snow
+      b.fillStyle = 'rgba(205,228,255,0.12)'; b.fillRect(0, 0, VW, VH);
+      snowfall(VW, VH, 60);
+    }
   }
 
   // ---- steam rising from the hot pools of the Hot Springs Valley
@@ -1476,7 +1480,7 @@
       'แพ้แล้ว... ขอน้ำผึ้งปลอบใจหน่อย',
       'หุ่นไล่กาหลอนชอบออกมาตอนกลางคืน ลองเดินในทุ่งตอนดึกดูสิพี่'); },
     async rival6() {
-      if (G.flags.stage9) { await say('ทางใต้ของทุ่งคือด่าน 10\nแต่ได้ยินว่ายังไปไม่ได้ ไว้รอดูกันนะ!'); return; }
+      if (G.flags.stage9) { await say('ทางใต้ของทุ่งคือยอดดอยน้ำค้างแข็ง (ด่าน 10)\nได้ยินว่ามีผู้พิทักษ์ฝีมือดีรออยู่ ระวังตัวด้วยนะ!'); return; }
       if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของนายหมดแรงหมดแล้ว ไปดื่มน้ำพุในลานฟาร์มก่อนเถอะ'); return; }
       await say('มาถึงทุ่งทานตะวันจนได้! ดอกทานตะวันหันหน้าหาดวงอาทิตย์\nส่วนฉันหันหน้าหานาย คู่แข่งตลอดกาลของฉัน!');
       await say('ทีมฉันครบหกตัวแล้ว เต็มกำลังที่สุดที่เคยมีมา\nคราวนี้มาสู้กันให้สุดฝีมือเลย!');
@@ -1487,12 +1491,51 @@
       G.bag.capsule_gold += 6; G.bag.potion_plus += 6; G.gold += 3000;
       await say('...ยังแพ้อยู่ดี แต่สนุกที่สุดตั้งแต่เคยสู้กันมาเลย\nขอบใจนะที่เป็นคู่แข่งของฉัน');
       await say('ได้รับแคปซูลทอง 6 ลูก ยาชั้นดี 6 ขวด และเหรียญทอง 3000 ทอง!');
-      await say('ยินดีด้วย! คุณผ่านด่าน 9 แล้ว\nทางใต้ของทุ่งคือด่าน 10 (จะเปิดในเวอร์ชันถัดไป)');
+      await say('ยินดีด้วย! คุณผ่านด่าน 9 แล้ว\nทางใต้ของทุ่งคือด่าน 10 ยอดดอยน้ำค้างแข็ง');
       save();
     },
     async sign_t9_top() { await say('ทุ่งทานตะวัน\nทิศเหนือ : หุบธารน้ำร้อน   ทิศใต้ : ปลายทุ่ง'); },
     async sign_t9_farm() { await say('ฟาร์มกังหันลม\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
-    async sign_t9_end() { await say('ปลายทุ่ง ทางไปด่าน 10\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+    async sign_t9_end() { await say('ปลายทุ่ง ทางไปด่าน 10 ยอดดอยน้ำค้างแข็ง\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+
+    // ---- the Frost Peak (stage 10)
+    async r10_hiker() { await gymTrainer(PEAK_TRAINERS.hiker, 'r10_hiker',
+      'บรื๋อ... หนาวจนมือสั่น! แต่มอนสเตอร์ของลุงไม่กลัวหนาวเลยนะ\nมาอุ่นเครื่องกันหน่อย',
+      'โอ้ ร้อนแรงกว่าแดดเช้าบนดอยอีก! ลุงยอมแพ้',
+      'เช้า ๆ ทะเลหมอกสวยมาก ลองไปนั่งดูที่ศาลาริมผาสิ'); },
+    async r10_climber() { await gymTrainer(PEAK_TRAINERS.climber, 'r10_climber',
+      'พี่ปีนผามาทั้งคืนเพื่อมาเจอหมีควายน้ำค้างแข็งตัวนี้\nอยากรู้ไหมว่ามันแข็งแกร่งแค่ไหน?',
+      'แพ้แล้ว... เธอเก่งกว่าที่คิดเยอะเลย',
+      'หมีควายน้ำค้างแข็งหายากมาก ชอบซ่อนตัวในพงหญ้าทางใต้ของดอย'); },
+    async guardian10() {
+      if (G.flags.stage10) { await say('ทางลงเขาฝั่งใต้คือด่าน 11\nแต่หิมะยังปิดทางอยู่ รออีกหน่อยนะ'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของเธอหมดแรงหมดแล้ว ไปดื่มน้ำพุที่จุดพักก่อนเถอะ'); return; }
+      await say('ฉันคือผู้พิทักษ์ยอดดอยน้ำค้างแข็ง\nเฝ้าทางลงเขานี้มาตลอดหลายฤดูหนาว');
+      await say('มีแต่ผู้ที่ใจแข็งแกร่งกว่าน้ำแข็งเท่านั้นที่ผ่านไปได้\nแสดงให้ฉันเห็นหน่อยสิ!');
+      const npc = npcs.find((n) => n.id === 'guardian10');
+      const team = GUARDIAN_PEAK.map(([sp, lv]) => makeMon(sp, lv));
+      const result = await battle(team, { name: 'ผู้พิทักษ์ยอดดอย', sheet: npc.sheet });
+      if (result !== 'win') return;
+      G.flags.stage10 = true;
+      G.bag.capsule_gold += 8; G.bag.potion_plus += 8; G.gold += 4000;
+      await say('ใจของเธออบอุ่นจนหิมะยังละลาย... ยอมรับเลย');
+      await say('ได้รับแคปซูลทอง 8 ลูก ยาชั้นดี 8 ขวด และเหรียญทอง 4000 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 10 แล้ว\nทางลงเขาฝั่งใต้คือด่าน 11 (จะเปิดในเวอร์ชันถัดไป)');
+      save();
+    },
+    async sign_t10_top() { await say('ยอดดอยน้ำค้างแข็ง\nทิศเหนือ : ทุ่งทานตะวัน   ทิศใต้ : ทางลงเขา'); },
+    async sign_t10_rest() { await say('จุดพักกลางดอย\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
+    async sign_t10_end() { await say('ทางลงเขา ไปด่าน 11\nผู้พิทักษ์ยอดดอยเฝ้าอยู่ตรงนี้'); },
+    async t10_crate_a() {
+      if (G.flags.t10a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t10a = true; G.bag.capsule_gold += 5; G.bag.potion_plus += 4;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 5 ลูก และยาชั้นดี 4 ขวด!'); save();
+    },
+    async t10_crate_b() {
+      if (G.flags.t10b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t10b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 2500;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 2500 ทอง!'); save();
+    },
     async t9_crate_a() {
       if (G.flags.t9a) { await say('ลังไม้ว่างเปล่า'); return; }
       G.flags.t9a = true; G.bag.capsule_gold += 5; G.bag.potion_plus += 3;
@@ -1773,7 +1816,7 @@
   }
 
   // ------------------------------------------------------------ online: account, cloud save, leaderboard
-  const STAGE_NAMES = ['ยังไม่ผ่านด่าน'].concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => 'ผ่านด่าน ' + n));
+  const STAGE_NAMES = ['ยังไม่ผ่านด่าน'].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => 'ผ่านด่าน ' + n));
   const whenText = (iso) => { try { return new Date(iso).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return String(iso); } };
   // run a network call with a "connecting" line on screen; returns null after showing the error
   async function online(fn, waitText) {
@@ -2585,13 +2628,14 @@
     { done: () => !!G.flags.stage7, where: 'bay', text: 'ลงจากดอยไปอ่าวดาวทะเล แล้วชนะพายุที่ปลายหาด' },
     { done: () => !!G.flags.badge4, where: 'spring', text: 'ไปหุบธารน้ำร้อนทางใต้ของอ่าว แล้วท้ายิมเพลิง ชนะหัวหน้ายิมเพื่อรับเหรียญเพลิง' },
     { done: () => !!G.flags.stage9, where: 'field', text: 'ไปทุ่งทานตะวันทางใต้ของหุบ แล้วชนะพายุที่ปลายทุ่ง' },
+    { done: () => !!G.flags.stage10, where: 'peak', text: 'ขึ้นยอดดอยน้ำค้างแข็งทางใต้ของทุ่ง แล้วชนะผู้พิทักษ์ยอดดอย' },
   ];
   // how to get from this map to the goal's map (the stages run north to south)
-  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring', 'field'];
+  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring', 'field', 'peak'];
   function questNow() {
     if (!G) return null;
     const q = QUEST.find((x) => !x.done());
-    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 10 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
+    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 11 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
     const here = MAP_ORDER.indexOf(MAP.indoor ? (ROOMS[MAP.id] && ROOMS[MAP.id].from) || 'village' : MAP.id);
     const there = MAP_ORDER.indexOf(q.where);
     const hint = MAP.indoor ? 'ออกจากอาคารก่อน' : here < 0 || there < 0 || here === there ? '' : here < there ? 'ไปทางใต้' : 'ย้อนขึ้นเหนือ';

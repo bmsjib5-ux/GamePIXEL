@@ -57,7 +57,7 @@ const tokenId = (token) => crypto.createHash('sha256').update(String(token)).dig
 
 // ------------------------------------------------------------------ what the leaderboard counts
 // worked out from the save itself: stages cleared, species caught, highest level
-const STAGE_FLAGS = ['rivalBeaten', 'badge1', 'stage3', 'badge2', 'stage5', 'badge3', 'stage7', 'badge4', 'stage9'];
+const STAGE_FLAGS = ['rivalBeaten', 'badge1', 'stage3', 'badge2', 'stage5', 'badge3', 'stage7', 'badge4', 'stage9', 'stage10'];
 function scoreOf(save) {
   const flags = (save && save.flags) || {};
   const mons = [].concat((save && save.party) || [], (save && save.lab) || []);

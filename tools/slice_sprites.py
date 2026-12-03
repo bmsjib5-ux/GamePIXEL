@@ -335,7 +335,8 @@ for src, names in [
         ("monsters_new_e", ["wild_wind_swift"]),
         ("monsters_new_f", ["wild_ice_fawn"]),
         ("monsters_new_g", ["wild_fire_fireback", "wild_water_macaque", "wild_rock_boar", "wild_leaf_mushroom"]),
-        ("monsters_new_h", ["wild_leaf_sunflower", "wild_wind_bee", "wild_normal_catsiam", "wild_ghost_scarecrow"])]:
+        ("monsters_new_h", ["wild_leaf_sunflower", "wild_wind_bee", "wild_normal_catsiam", "wild_ghost_scarecrow"]),
+        ("monsters_new_i", ["wild_wind_owl", "wild_ice_bear", "wild_rock_goral", "wild_leaf_cherry"])]:
     if not os.path.exists(os.path.join(SRC, src + ".png")):
         continue
     new_strips.append(lineup(src + ".png", names, 64, 64, "monsters", src[9:] + "_64x64.png", 24))

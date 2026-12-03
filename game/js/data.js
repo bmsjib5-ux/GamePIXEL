@@ -124,6 +124,15 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // moves of the Frost Peak monsters (stage 10)
+  mist_hoot:     { name: 'เสียงฮูกหมอก',        type: 'wind',     power: 55 },
+  cloud_dive:    { name: 'โฉบทะเลหมอก',         type: 'wind',     power: 85 },
+  frost_paw:     { name: 'อุ้งเท้าน้ำแข็ง',       type: 'ice',      power: 55 },
+  blizzard_maul: { name: 'ตะปบพายุหิมะ',        type: 'ice',      power: 85 },
+  cliff_butt:    { name: 'ขวิดหน้าผา',           type: 'rock',     power: 55 },
+  avalanche:     { name: 'หินถล่มยอดดอย',       type: 'rock',     power: 85 },
+  petal_drift:   { name: 'กลีบซากุระดอย',        type: 'leaf',     power: 55 },
+  blossom_storm: { name: 'พายุนางพญาเสือโคร่ง', type: 'leaf',     power: 85 },
   // moves of the sunflower-field monsters (stage 9)
   sun_petal:     { name: 'กลีบตะวัน',          type: 'leaf',     power: 55 },
   solar_bloom:   { name: 'ทานตะวันบานสะพรั่ง', type: 'leaf',     power: 85 },
@@ -507,6 +516,19 @@ SPECIES.catsiam = { name: 'แมววิเชียรมาศ', type: 'norm
 SPECIES.scarecrow = { name: 'หุ่นไล่กาหลอน', type: 'ghost', img: 'wild_ghost_scarecrow', rarity: 'uncommon',
                       hp: 80, atk: 76, def: 74, spd: 56,
                       moves: [[1, 'tackle'], [1, 'candle_wisp'], [1, 'straw_curse'], [38, 'crow_storm']] };
+// ---- The monsters of the Frost Peak (stage 10): late-game, and they do not evolve.
+SPECIES.owl = { name: 'นกเค้าทะเลหมอก', type: 'wind', img: 'wild_wind_owl', rarity: 'uncommon',
+                hp: 70, atk: 78, def: 66, spd: 88,
+                moves: [[1, 'tackle'], [1, 'breeze'], [1, 'mist_hoot'], [42, 'cloud_dive']] };
+SPECIES.bear = { name: 'หมีควายน้ำค้างแข็ง', type: 'ice', img: 'wild_ice_bear', rarity: 'rare',
+                 hp: 92, atk: 88, def: 76, spd: 54,
+                 moves: [[1, 'tackle'], [1, 'frost_breath'], [1, 'frost_paw'], [42, 'blizzard_maul']] };
+SPECIES.goral = { name: 'เลียงผาศิลา', type: 'rock', img: 'wild_rock_goral', rarity: 'common',
+                  hp: 78, atk: 80, def: 86, spd: 60,
+                  moves: [[1, 'tackle'], [1, 'pebble'], [1, 'cliff_butt'], [42, 'avalanche']] };
+SPECIES.cherry = { name: 'ภูตนางพญาเสือโคร่ง', type: 'leaf', img: 'wild_leaf_cherry', rarity: 'common',
+                   hp: 72, atk: 74, def: 70, spd: 76,
+                   moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'petal_drift'], [42, 'blossom_storm']] };
 const ZODIAC_CHANCE = 0.01, ZODIAC_LEVEL_UP = 2, ZODIAC_FLEE = 0.10;
 
 const STARTERS = ['lamb', 'narwhal', 'pangolin'];
@@ -569,6 +591,11 @@ const ENCOUNTERS = {
                                        ['buffalo2', 10], ['durian2', 8], ['swift2', 6], ['fawn', 3]] },
   route_r: { levels: [40, 43], table: [['scarecrow', 14], ['bee', 12], ['sunflower', 12], ['catsiam', 6], ['boar', 8],
                                        ['macaque', 6], ['kite2', 8], ['moth3', 5], ['beetle3', 5], ['fireback', 3]] },
+  // the Frost Peak (stage 10): the four peak monsters, with the cold-loving ones from before
+  route_s: { levels: [42, 45], table: [['goral', 16], ['cherry', 16], ['owl', 12], ['bear', 4], ['fawn2', 8],
+                                       ['swift2', 8], ['tortoise3', 6], ['snail2', 6], ['moth3', 4]] },
+  route_t: { levels: [44, 47], table: [['owl', 14], ['cherry', 12], ['goral', 12], ['bear', 7], ['fawn2', 8],
+                                       ['bee', 6], ['scarecrow', 6], ['boar', 6], ['beetle3', 5], ['kite2', 4]] },
 };
 // the rival's team for the rematch at the end of Route 1: [species, level]; "starter2" is
 // the first evolution of the starter he took
@@ -615,6 +642,12 @@ const GYM4 = {
   leader: { name: 'หัวหน้ายิมเพลิง',    flag: 'badge4', team: [['kingfisher2', 37], ['frog2', 37], ['boar', 38], ['fireback', 38], ['lamb3', 40]] },
 };
 // Stage 9: the trainers of the Sunflower Fields, and the rival's full team at the far end
+// Stage 10: the trainers of the Frost Peak, and the Peak Guardian at the far end
+const PEAK_TRAINERS = {
+  hiker:   { name: 'นักเดินป่าลุงหนาว', flag: 'r10t1', team: [['goral', 43], ['tortoise3', 43], ['owl', 44]] },
+  climber: { name: 'นักปีนผาสาวน้ำค้าง', flag: 'r10t2', team: [['cherry', 44], ['fawn2', 44], ['bear', 45]] },
+};
+const GUARDIAN_PEAK = [['owl', 46], ['goral', 46], ['fawn2', 47], ['cherry', 47], ['bee', 47], ['bear', 49]];
 const FIELD_TRAINERS = {
   farmer: { name: 'ลุงชาวไร่ทานตะวัน', flag: 'r9t1', team: [['boar', 39], ['catsiam', 40], ['sunflower', 40]] },
   kid:    { name: 'เด็กเลี้ยงผึ้งน้องน้ำผึ้ง', flag: 'r9t2', team: [['bee', 40], ['mushroom', 40], ['swift2', 41]] },
