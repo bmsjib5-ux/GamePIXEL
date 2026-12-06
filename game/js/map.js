@@ -113,6 +113,8 @@ const ROOMS = {
   gym2:  { w: 13, h: 12, exit: 6, door: [24, 15], from: 'town' },
   // stage 6 (Doi Mok Yen): the Thunder Gym
   gym3:  { w: 13, h: 12, exit: 6, door: [22, 35], from: 'doi', floor: 'cobble' },
+  // stage 8 (the Hot Springs Valley): the Fire Gym
+  gym4:  { w: 13, h: 12, exit: 6, door: [8, 35], from: 'spring', floor: 'cobble' },
 };
 
 function buildRoom(id) {
@@ -216,6 +218,21 @@ function buildRoom(id) {
     m.npcs.push({ id: 'gym3_picker', sheet: 'chars/npc_gym3_picker', c: 6, r: 5, dir: 'down',
                   moved: { flag: 'g3b', c: 7, r: 6, dir: 'left' } });
     m.npcs.push({ id: 'gym3_leader', sheet: 'chars/npc_gym3_leader', c: 6, r: 3, dir: 'down' });
+  } else if (id === 'gym4') {
+    // Two rows of fire barrels and hot rocks cross the hall; a trainer stands in the only gap
+    // of each and steps aside once beaten. The leader waits on the rug at the far end.
+    f('rug', 5, 3, { walkable: true, flat: true });
+    for (const row of [5, 8]) {
+      for (let c = 0; c < spec.w; c++) if (c !== 6) o(c % 2 ? 'barrel' : 'rocks', c, row);
+    }
+    f('plant', 0, 2); f('plant', 12, 2); f('plant', 0, 11); f('plant', 12, 11);
+    f('bookshelf', 1, 2, { id: 'gym4_books' }); f('bookshelf', 10, 2, { id: 'gym4_books' });
+    o('lamp_post', 1, 10); o('lamp_post', 11, 10);
+    m.npcs.push({ id: 'gym4_cook', sheet: 'chars/npc_gym4_cook', c: 6, r: 8, dir: 'down',
+                  moved: { flag: 'g4a', c: 7, r: 9, dir: 'left' } });
+    m.npcs.push({ id: 'gym4_ranger', sheet: 'chars/npc_gym4_ranger', c: 6, r: 5, dir: 'down',
+                  moved: { flag: 'g4b', c: 7, r: 6, dir: 'left' } });
+    m.npcs.push({ id: 'gym4_leader', sheet: 'chars/npc_gym4_leader', c: 6, r: 3, dir: 'down' });
   } else if (id === 'mill') {
     f('millstone', 3, 4, { id: 'mill_stone' });
     f('sacks', 0, 2); f('sacks', 1, 2); f('sacks', 7, 6, { id: 'mill_sacks' }); f('sacks', 8, 6);
@@ -311,6 +328,12 @@ function buildVillage() {
   m.npcs.push({ id: 'researcher', sheet: 'chars/npc_researcher', c: 16, r: 10, dir: 'down' });
   // during the Loy Krathong festival, grandma Bua Kham waits by the pond with krathongs
   if (loyKrathongOn()) m.npcs.push({ id: 'lk_auntie', sheet: 'chars/npc_loykrathong', c: 9, r: 20, dir: 'down' });
+  // at Christmas, Uncle Krit stands by a decorated tree in the village square
+  if (christmasOn()) {
+    m.npcs.push({ id: 'xm_santa', sheet: 'chars/npc_christmas', c: CHRISTMAS.santa[0], r: CHRISTMAS.santa[1], dir: 'down' });
+    block(CHRISTMAS.tree[0], CHRISTMAS.tree[1]);
+    m.interact.set(cellKey(CHRISTMAS.tree[0], CHRISTMAS.tree[1]), 'xm_tree');
+  }
   // the rival blocks the way south until he is beaten, then waits on Route 1
   m.npcs.push({ id: 'rival', sheet: 'chars/npc_rival', c: 15, r: 23, dir: 'up', hideIf: 'rivalBeaten' });
   // walking off the bottom of the road leads to Route 1 (stage 2)
@@ -796,18 +819,234 @@ function buildBay() {
   m.npcs.push({ id: 'r7_swimmer', sheet: 'chars/npc_gym2_swimmer', c: 18, r: 20, dir: 'left' });
   m.npcs.push({ id: 'rival5', sheet: 'chars/npc_rival', c: 15, r: 36, dir: 'up' });
   m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'doi', dc: 0, r: T6_H - 1 } });
-  m.exits.push({ side: 'down', c0: 14, c1: 16, to: null, need: 'stage7',
-                 lockedText: 'พายุยืนขวางทางออกจากอ่าวอยู่\nต้องประลองชนะเขาก่อนจึงจะผ่านไปได้',
-                 soonText: 'ทางไปด่าน 8 เปิดแล้ว!\nแต่ด่าน 8 ยังอยู่ระหว่างสร้าง จะตามมาในเวอร์ชันถัดไป' });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: { map: 'spring', dc: 0, r: 0 }, need: 'stage7',
+                 lockedText: 'พายุยืนขวางทางออกจากอ่าวอยู่\nต้องประลองชนะเขาก่อนจึงจะผ่านไปได้' });
+  return m;
+}
+
+// Stage 8: the Hot Springs Valley. Steaming pools on both sides of a rest stop, rocky ledges,
+// warm grass full of new monsters, and the Fire Gym in the south-west. Its badge clears stage 8;
+// stage 9 is not built yet.
+const T8_W = 30, T8_H = 40;
+function buildSpring() {
+  const rng = seededRandom(20261126);
+  const B = mapBuilder('spring', T8_W, T8_H, 'grass');
+  const m = B.m, ground = m.ground, block = B.block;
+  m.title = 'ด่าน 8  หุบธารน้ำร้อน';
+  for (let r = 0; r < T8_H; r++) for (let c = 0; c < T8_W; c++) {
+    const v = rng();
+    ground[r][c] = v < 0.64 ? 'grass' : v < 0.90 ? 'grass_tufts' : v < 0.96 ? 'grass_white_flowers' : 'grass_color_flowers';
+  }
+  const put = (layout) => { for (const [k, name] of layout) { const [c, r] = k.split(',').map(Number); ground[r][c] = name; } };
+
+  // the valley road, and a side path west to the gym's door
+  put(stripLayout('path', rect(14, 0, 16, 39), cells(line(9, 36, 13, 36)), true, T8_W, T8_H));
+  put(autotile('plaza', rect(10, 15, 20, 19), false, T8_W, T8_H));              // the rest stop
+  put(autotile('plateau', rect(2, 11, 12, 12), false, T8_W, T8_H));
+  put(autotile('plateau', rect(18, 11, 27, 12), false, T8_W, T8_H));
+  // the steaming hot pools
+  put(stripLayout('pond', rect(3, 14, 8, 19), new Set(), false, T8_W, T8_H));
+  put(stripLayout('pond', rect(22, 13, 27, 18), new Set(), false, T8_W, T8_H));
+
+  const grass = [[rect(2, 2, 11, 9), 'route_o'], [rect(19, 2, 27, 9), 'route_o'],
+                 [rect(2, 22, 11, 27), 'route_p'], [rect(18, 22, 27, 31), 'route_p']];
+  for (const [set, area] of grass) {
+    for (const k of set) { const [c, r] = k.split(',').map(Number); ground[r][c] = 'tall_grass'; m.tall.set(k, area); }
+  }
+  blockTerrain(m, block);
+  placeBuilding(B, 'gym2', 'gym4');        // the Fire Gym, south-west
+
+  const object = (name, c, r, opts) => B.sprite('objects', name, c, r, opts);
+  const treeKinds = ['bamboo', 'bamboo', 'tree_round', 'banana_tree', 'tree_pine'];
+  const pick = () => treeKinds[Math.floor(rng() * treeKinds.length)];
+  for (let c = 0; c < T8_W; c += 2) if (c < 12 || c > 16) object(pick(), c, 0);
+  for (let r = 2; r < T8_H; r += 2) { object(pick(), 0, r); object(pick(), 28, r); }
+  for (let r = 0; r < T8_H; r++) { block(0, r); block(1, r); block(28, r); block(29, r); }
+  for (let c = 0; c < T8_W; c++) if (c < 13 || c > 17) block(c, 0);
+  for (let c = 2; c < 28; c++) if (c < 14 || c > 16) object('fence_h', c, 39);
+
+  for (const [c, r] of [[12, 10], [18, 10], [9, 14], [21, 20], [26, 20], [3, 37], [12, 21]]) {
+    object(rng() < 0.5 ? 'boulder' : 'rocks', c, r);
+  }
+  object('well', 12, 17, { id: 'spring' });
+  object('box_kiosk', 11, 15, { id: 'box_kiosk' });   // monster storage kiosk
+  object('sala', 18, 16, { id: 'sala' });
+  object('lamp_post', 10, 19); object('lamp_post', 20, 19);
+  object('bench', 19, 18);
+  object('water_jar', 9, 18); object('baskets', 21, 19);
+  object('spirit_house', 3, 21, { id: 'spirit_house' });
+  object('signpost_thai', 17, 2, { id: 'sign_t8_top' });
+  object('signpost_thai', 13, 14, { id: 'sign_t8_rest' });
+  object('signpost_thai', 13, 34, { id: 'sign_t8_gym' });
+  // the Challenge Tower: its door is the bottom row; the rows above are its walls
+  object('tower', 22, 36, { id: 'tower_gate' });
+  for (let r = 33; r <= 35; r++) for (let c = 22; c <= 24; c++) block(c, r);
+  object('signpost_thai', 25, 37, { id: 'sign_t8_tower' });
+  object('signpost_thai', 17, 38, { id: 'sign_t8_end' });
+  object('crate', 27, 10, { id: 't8_crate_a' });
+  object('crate', 26, 37, { id: 't8_crate_b' });
+
+  m.things.sort((a, b) => a.sortY - b.sortY);
+  m.npcs.push({ id: 'vendor', sheet: 'chars/npc_shopkeeper', c: 17, r: 18, dir: 'left' });
+  m.npcs.push({ id: 'r8_hiker', sheet: 'chars/npc_gym_hiker', c: 13, r: 6, dir: 'right' });
+  m.npcs.push({ id: 'r8_picker', sheet: 'chars/npc_gym3_picker', c: 17, r: 26, dir: 'left' });
+  m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'bay', dc: 0, r: T7_H - 1 } });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: { map: 'field', dc: 0, r: 0 }, need: 'badge4',
+                 lockedText: 'ทางออกจากหุบถูกปิดไว้: "ผู้ที่จะผ่านต้องมีเหรียญเพลิง"\nไปท้าประลองที่ยิมเพลิงทางตะวันตกเฉียงใต้ก่อน' });
+  return m;
+}
+
+// Stage 9: the Sunflower Fields. An old farm with a windmill on the west side, golden sunflower
+// fields full of new monsters, and the rival waiting at the far end. Beating him clears stage 9;
+// stage 10 is not built yet.
+const T9_W = 30, T9_H = 40;
+function buildField() {
+  const rng = seededRandom(20261127);
+  const B = mapBuilder('field', T9_W, T9_H, 'grass');
+  const m = B.m, ground = m.ground, block = B.block;
+  m.title = 'ด่าน 9  ทุ่งทานตะวัน';
+  for (let r = 0; r < T9_H; r++) for (let c = 0; c < T9_W; c++) {
+    const v = rng();
+    ground[r][c] = v < 0.62 ? 'grass' : v < 0.86 ? 'grass_tufts' : v < 0.93 ? 'grass_white_flowers' : 'grass_color_flowers';
+  }
+  const put = (layout) => { for (const [k, name] of layout) { const [c, r] = k.split(',').map(Number); ground[r][c] = name; } };
+
+  put(stripLayout('path', rect(14, 0, 16, 39), cells(line(9, 21, 13, 21)), true, T9_W, T9_H));
+  put(autotile('plaza', rect(3, 17, 12, 20), false, T9_W, T9_H));              // the farmyard
+
+  // the sunflower fields (golden), and rough grass further south
+  const grass = [[rect(2, 2, 11, 8), 'route_q', 'tall_rice_gold'], [rect(18, 2, 27, 13), 'route_q', 'tall_rice_gold'],
+                 [rect(2, 23, 11, 33), 'route_r'], [rect(18, 17, 27, 30), 'route_r', 'tall_rice_gold']];
+  for (const [set, area, tile] of grass) {
+    for (const k of set) { const [c, r] = k.split(',').map(Number); ground[r][c] = tile || 'tall_grass'; m.tall.set(k, area); }
+  }
+  blockTerrain(m, block);
+  decoBuilding(B, 'windmill', 5, 15);
+  decoBuilding(B, 'house_red', 10, 15);
+
+  const object = (name, c, r, opts) => B.sprite('objects', name, c, r, opts);
+  const treeKinds = ['tree_round', 'tree_apple', 'tree_orange', 'banana_tree', 'tree_mango'];
+  const pick = () => treeKinds[Math.floor(rng() * treeKinds.length)];
+  for (let c = 0; c < T9_W; c += 2) if (c < 12 || c > 16) object(pick(), c, 0);
+  for (let r = 2; r < T9_H; r += 2) { object(pick(), 0, r); object(pick(), 28, r); }
+  for (let r = 0; r < T9_H; r++) { block(0, r); block(1, r); block(28, r); block(29, r); }
+  for (let c = 0; c < T9_W; c++) if (c < 13 || c > 17) block(c, 0);
+  for (let c = 2; c < 28; c++) if (c < 14 || c > 16) object('fence_h', c, 39);
+  // fences along the fields
+  for (let c = 18; c <= 27; c++) object('fence_h', c, 14);
+  for (let c = 2; c <= 11; c++) object('fence_h', c, 9);
+
+  // the farmyard
+  object('well', 4, 19, { id: 'spring' });
+  object('box_kiosk', 7, 18, { id: 'box_kiosk' });   // monster storage kiosk
+  object('haystack', 11, 18); object('haystack', 12, 20);
+  object('ox_cart', 3, 21); object('baskets', 6, 20); object('water_jar', 10, 17);
+  object('lamp_post', 3, 17); object('lamp_post', 12, 17);
+  object('spirit_house', 2, 22, { id: 'spirit_house' });
+  object('sala', 19, 33, { id: 'sala' });
+  object('bench', 22, 35);
+  for (const [c, r] of [[12, 22], [3, 36], [9, 36], [20, 32], [26, 34], [24, 37]]) object(rng() < 0.5 ? 'bush' : 'rocks', c, r);
+  object('signpost_thai', 17, 2, { id: 'sign_t9_top' });
+  object('signpost_thai', 13, 17, { id: 'sign_t9_farm' });
+  object('signpost_thai', 17, 38, { id: 'sign_t9_end' });
+  object('crate', 27, 32, { id: 't9_crate_a' });
+  object('crate', 2, 37, { id: 't9_crate_b' });
+
+  m.things.sort((a, b) => a.sortY - b.sortY);
+  m.npcs.push({ id: 'vendor', sheet: 'chars/npc_shopkeeper', c: 9, r: 19, dir: 'down' });
+  m.npcs.push({ id: 'r9_farmer', sheet: 'chars/npc_gym4_cook', c: 13, r: 10, dir: 'right' });
+  m.npcs.push({ id: 'r9_kid', sheet: 'chars/npc_gym_kid', c: 17, r: 26, dir: 'left' });
+  m.npcs.push({ id: 'rival6', sheet: 'chars/npc_rival', c: 15, r: 36, dir: 'up' });
+  m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'spring', dc: 0, r: T8_H - 1 } });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: { map: 'peak', dc: 0, r: 0 }, need: 'stage9',
+                 lockedText: 'พายุยืนขวางทางออกจากทุ่งอยู่\nต้องประลองชนะเขาก่อนจึงจะผ่านไปได้' });
+  return m;
+}
+
+// Stage 10: the Frost Peak. A cold mountain top above a sea of clouds, under snow all year round:
+// pine forest, rocky ledges, a frozen pond, a rest stop with a viewpoint, and the Peak Guardian at
+// the far end. Beating her clears stage 10; stage 11 is not built yet.
+const T10_W = 30, T10_H = 40;
+function buildPeak() {
+  const rng = seededRandom(20261203);
+  const B = mapBuilder('peak', T10_W, T10_H, 'grass');
+  const m = B.m, ground = m.ground, block = B.block;
+  m.title = 'ด่าน 10  ยอดดอยน้ำค้างแข็ง';
+  m.snow = true;                                   // snow on the ground, the trees and the roofs, all year
+  for (let r = 0; r < T10_H; r++) for (let c = 0; c < T10_W; c++) {
+    const v = rng();
+    ground[r][c] = v < 0.70 ? 'grass' : v < 0.92 ? 'grass_tufts' : v < 0.97 ? 'grass_white_flowers' : 'grass_color_flowers';
+  }
+  const put = (layout) => { for (const [k, name] of layout) { const [c, r] = k.split(',').map(Number); ground[r][c] = name; } };
+
+  put(stripLayout('path', rect(14, 0, 16, 39), cells(line(9, 21, 13, 21)), true, T10_W, T10_H));
+  put(autotile('plaza', rect(3, 17, 12, 20), false, T10_W, T10_H));            // the rest stop
+  // rocky ledges across the slope, with gaps to walk round them
+  put(autotile('plateau', rect(2, 11, 10, 12), false, T10_W, T10_H));
+  put(autotile('plateau', rect(19, 11, 27, 12), false, T10_W, T10_H));
+  // a small frozen pond near the end
+  put(stripLayout('pond', rect(23, 32, 27, 36), new Set(), false, T10_W, T10_H));
+
+  const grass = [[rect(2, 2, 11, 8), 'route_s'], [rect(18, 2, 27, 9), 'route_s'],
+                 [rect(2, 24, 11, 33), 'route_t'], [rect(18, 16, 27, 29), 'route_t']];
+  for (const [set, area] of grass) {
+    for (const k of set) { const [c, r] = k.split(',').map(Number); ground[r][c] = 'tall_grass'; m.tall.set(k, area); }
+  }
+  blockTerrain(m, block);
+  decoBuilding(B, 'house_teal', 5, 15);
+  decoBuilding(B, 'house_red', 10, 15);
+
+  const object = (name, c, r, opts) => B.sprite('objects', name, c, r, opts);
+  const treeKinds = ['tree_pine', 'tree_pine', 'tree_pine', 'tree_round'];
+  const pick = () => treeKinds[Math.floor(rng() * treeKinds.length)];
+  for (let c = 0; c < T10_W; c += 2) if (c < 12 || c > 16) object(pick(), c, 0);
+  for (let r = 2; r < T10_H; r += 2) { object(pick(), 0, r); object(pick(), 28, r); }
+  for (let r = 0; r < T10_H; r++) { block(0, r); block(1, r); block(28, r); block(29, r); }
+  for (let c = 0; c < T10_W; c++) if (c < 13 || c > 17) block(c, 0);
+  for (let c = 2; c < 28; c++) if (c < 14 || c > 16) object('fence_h', c, 39);
+
+  // the rest stop
+  object('well', 4, 19, { id: 'spring' });
+  object('box_kiosk', 7, 18, { id: 'box_kiosk' });   // monster storage kiosk
+  object('lamp_post', 3, 17); object('lamp_post', 12, 17);
+  object('water_jar', 10, 17); object('barrel', 12, 20);
+  object('spirit_house', 2, 22, { id: 'spirit_house' });
+  // the viewpoint over the sea of clouds, and the frozen pond
+  object('sala', 19, 34, { id: 'sala' });
+  object('bench', 20, 37);
+  for (const [c, r] of [[12, 22], [3, 36], [9, 36], [13, 14], [18, 14], [26, 31], [22, 38]]) object(rng() < 0.5 ? 'boulder' : 'rocks', c, r);
+  for (const [c, r] of [[6, 22], [10, 23], [21, 31], [4, 10], [24, 14]]) object('tree_pine', c, r);
+  object('signpost_thai', 17, 2, { id: 'sign_t10_top' });
+  object('signpost_thai', 13, 17, { id: 'sign_t10_rest' });
+  object('signpost_thai', 17, 38, { id: 'sign_t10_end' });
+  object('crate', 27, 30, { id: 't10_crate_a' });
+  object('crate', 2, 37, { id: 't10_crate_b' });
+
+  m.things.sort((a, b) => a.sortY - b.sortY);
+  m.npcs.push({ id: 'vendor', sheet: 'chars/npc_shopkeeper', c: 9, r: 19, dir: 'down' });
+  m.npcs.push({ id: 'r10_hiker', sheet: 'chars/npc_gym_hiker', c: 13, r: 9, dir: 'right' });
+  m.npcs.push({ id: 'r10_climber', sheet: 'chars/npc_gym3_climber', c: 17, r: 25, dir: 'left' });
+  m.npcs.push({ id: 'guardian10', sheet: 'chars/npc_gym4_ranger', c: 15, r: 36, dir: 'up' });
+  m.exits.push({ side: 'up', c0: 14, c1: 16, to: { map: 'field', dc: 0, r: T9_H - 1 } });
+  m.exits.push({ side: 'down', c0: 14, c1: 16, to: null, need: 'stage10',
+                 lockedText: 'ผู้พิทักษ์ยอดดอยยืนขวางทางลงเขาอยู่\nต้องประลองชนะเธอก่อนจึงจะผ่านไปได้',
+                 soonText: 'ทางไปด่าน 11 เปิดแล้ว!\nแต่ด่าน 11 ยังอยู่ระหว่างสร้าง จะตามมาในเวอร์ชันถัดไป' });
   return m;
 }
 
 
 
+
+
+
 function buildMaps() {
   const maps = { village: buildVillage(), route1: buildRoute1(), route2: buildRoute2(), town: buildTown(),
-                 ruins: buildRuins(), doi: buildDoi(), bay: buildBay() };
+                 ruins: buildRuins(), doi: buildDoi(), bay: buildBay(), spring: buildSpring(), field: buildField(),
+                 peak: buildPeak() };
   for (const id of Object.keys(ROOMS)) maps[id] = buildRoom(id);
+  if (christmasOn()) {
+    for (const [map, c, r] of CHRISTMAS.boxes) { maps[map].interact.set(cellKey(c, r), 'xm_box'); maps[map].blocked[r * maps[map].w + c] = 1; }
+  }
   return maps;
 }
 const START_SPOT = { map: 'village', c: 6, r: 9, dir: 'down' };

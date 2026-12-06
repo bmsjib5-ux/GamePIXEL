@@ -57,7 +57,7 @@ const tokenId = (token) => crypto.createHash('sha256').update(String(token)).dig
 
 // ------------------------------------------------------------------ what the leaderboard counts
 // worked out from the save itself: stages cleared, species caught, highest level
-const STAGE_FLAGS = ['rivalBeaten', 'badge1', 'stage3', 'badge2', 'stage5', 'badge3', 'stage7'];
+const STAGE_FLAGS = ['rivalBeaten', 'badge1', 'stage3', 'badge2', 'stage5', 'badge3', 'stage7', 'badge4', 'stage9', 'stage10'];
 function scoreOf(save) {
   const flags = (save && save.flags) || {};
   const mons = [].concat((save && save.party) || [], (save && save.lab) || []);
@@ -65,7 +65,8 @@ function scoreOf(save) {
     stage: STAGE_FLAGS.filter((f) => flags[f]).length,
     caught: new Set(Array.isArray(save && save.caught) ? save.caught : []).size,
     level: mons.reduce((n, m) => Math.max(n, Number(m && m.level) || 0), 0),
-    badges: (flags.badge1 ? 1 : 0) + (flags.badge2 ? 1 : 0) + (flags.badge3 ? 1 : 0),
+    badges: (flags.badge1 ? 1 : 0) + (flags.badge2 ? 1 : 0) + (flags.badge3 ? 1 : 0) + (flags.badge4 ? 1 : 0),
+    tower: Math.max(0, Math.min(9999, Math.floor(Number(save && save.tower && save.tower.best) || 0))),
   };
 }
 
@@ -98,7 +99,7 @@ function fileStore(file) {
     async leaderboard(by, limit) {
       const rows = Object.entries(db.saves).map(([uid, s]) => ({
         username: (db.users.find((u) => u.id === Number(uid)) || {}).username, stage: s.stage, caught: s.caught,
-        level: s.level, badges: s.badges, updated_at: s.updated_at, user_id: Number(uid) }));
+        level: s.level, badges: s.badges, tower: s.tower || 0, updated_at: s.updated_at, user_id: Number(uid) }));
       rows.sort(rankOrder(by));
       return rows.slice(0, limit);
     },
@@ -160,7 +161,7 @@ function fileStore(file) {
   };
 }
 function rankOrder(by) {
-  const keys = by === 'caught' ? ['caught', 'stage', 'level'] : ['stage', 'caught', 'level'];
+  const keys = by === 'caught' ? ['caught', 'stage', 'level'] : by === 'tower' ? ['tower', 'stage', 'level'] : ['stage', 'caught', 'level'];
   return (a, b) => {
     for (const k of keys) if (b[k] !== a[k]) return b[k] - a[k];
     return String(a.updated_at).localeCompare(String(b.updated_at));   // earlier gets there first
@@ -173,6 +174,7 @@ function pgStore(url) {
     ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false } });
   const q = (text, args) => pool.query(text, args);
   const order = (by) => by === 'caught' ? 'caught DESC, stage DESC, level DESC, updated_at ASC'
+                        : by === 'tower' ? 'tower DESC, stage DESC, level DESC, updated_at ASC'
                                         : 'stage DESC, caught DESC, level DESC, updated_at ASC';
   return {
     kind: 'postgres',
@@ -200,6 +202,7 @@ function pgStore(url) {
                  user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                  rating INT NOT NULL DEFAULT 1000, wins INT NOT NULL DEFAULT 0, losses INT NOT NULL DEFAULT 0,
                  updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+      await q('ALTER TABLE saves ADD COLUMN IF NOT EXISTS tower INT NOT NULL DEFAULT 0');   // the Challenge Tower
       await this.ideas.init();
     },
     async userByName(name) {
@@ -219,20 +222,20 @@ function pgStore(url) {
       const r = await q('SELECT data, updated_at FROM saves WHERE user_id = $1', [userId]); return r.rows[0] || null;
     },
     async putSave(userId, data, s) {
-      const r = await q(`INSERT INTO saves (user_id, data, stage, caught, level, badges, updated_at)
-                         VALUES ($1, $2, $3, $4, $5, $6, now())
+      const r = await q(`INSERT INTO saves (user_id, data, stage, caught, level, badges, tower, updated_at)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, now())
                          ON CONFLICT (user_id) DO UPDATE SET data = $2, stage = $3, caught = $4, level = $5,
-                           badges = $6, updated_at = now()
-                         RETURNING updated_at`, [userId, data, s.stage, s.caught, s.level, s.badges]);
+                           badges = $6, tower = $7, updated_at = now()
+                         RETURNING updated_at`, [userId, data, s.stage, s.caught, s.level, s.badges, s.tower]);
       return r.rows[0].updated_at;
     },
     async leaderboard(by, limit) {
-      const r = await q(`SELECT u.username, s.stage, s.caught, s.level, s.badges, s.updated_at, s.user_id
+      const r = await q(`SELECT u.username, s.stage, s.caught, s.level, s.badges, s.tower, s.updated_at, s.user_id
                          FROM saves s JOIN users u ON u.id = s.user_id ORDER BY ${order(by)} LIMIT $1`, [limit]);
       return r.rows;
     },
     async allRanked(by) {
-      const r = await q(`SELECT s.user_id, s.stage, s.caught, s.level, s.badges, s.updated_at FROM saves s
+      const r = await q(`SELECT s.user_id, s.stage, s.caught, s.level, s.badges, s.tower, s.updated_at FROM saves s
                          ORDER BY ${order(by)}`);
       return r.rows;
     },
@@ -358,6 +361,7 @@ function cleanMon(m) {
       !m.moves.every((x) => typeof x === 'string' && /^[a-z0-9_]{2,24}$/.test(x))) return null;
   const out = { sp: m.sp, level, exp, hp, moves: m.moves.slice() };
   if (typeof m.nick === 'string' && m.nick.trim()) out.nick = m.nick.trim().slice(0, 10);
+  if (m.shiny === true) out.shiny = true;
   return out;
 }
 
@@ -411,16 +415,17 @@ async function handle(req, res) {
     return send(res, 200, { by: 'pvp', rows, me });
   }
   if (route === 'GET /api/leaderboard') {
-    const by = url.searchParams.get('by') === 'caught' ? 'caught' : 'progress';
+    const wanted = url.searchParams.get('by');
+    const by = wanted === 'caught' || wanted === 'tower' ? wanted : 'progress';
     const rows = (await store.leaderboard(by, 20)).map((r, i) => ({
-      rank: i + 1, username: r.username, stage: r.stage, caught: r.caught, level: r.level, badges: r.badges }));
+      rank: i + 1, username: r.username, stage: r.stage, caught: r.caught, level: r.level, badges: r.badges, tower: r.tower || 0 }));
     const user = await currentUser(req);
     let me = null;
     if (user) {
       const all = await store.allRanked(by);
       const at = all.findIndex((r) => Number(r.user_id) === Number(user.id));
       if (at >= 0) me = { rank: at + 1, username: user.username, stage: all[at].stage, caught: all[at].caught,
-                          level: all[at].level, badges: all[at].badges };
+                          level: all[at].level, badges: all[at].badges, tower: all[at].tower || 0 };
     }
     return send(res, 200, { by, rows, me });
   }

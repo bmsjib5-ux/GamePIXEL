@@ -38,10 +38,11 @@ for kind in ("objects", "buildings", "furniture"):
             info["door"] = int(round((step[0] + step[-1] + 1) / 2))
         meta[kind][f[:-4]] = info
 
-for who in ("hero", "npc_researcher", "npc_rival", "npc_shopkeeper", "npc_healer",
+for who in ("hero", "hero_xmas", "npc_researcher", "npc_rival", "npc_shopkeeper", "npc_healer",
             "npc_gym_leader", "npc_gym_hiker", "npc_gym_kid",
             "npc_gym2_leader", "npc_gym2_rower", "npc_gym2_swimmer",
-            "npc_gym3_leader", "npc_gym3_picker", "npc_gym3_climber", "npc_loykrathong"):
+            "npc_gym3_leader", "npc_gym3_picker", "npc_gym3_climber", "npc_loykrathong", "npc_christmas",
+            "npc_gym4_leader", "npc_gym4_cook", "npc_gym4_ranger"):
     if not os.path.isdir(os.path.join(SRC, "sprites", who)):
         continue
     copy(os.path.join("sprites", who, f"{who}_walk_32x48.png"), os.path.join("chars", f"{who}.png"))

@@ -177,8 +177,10 @@ def walk_sheet(src, prefix, folder, colors=32):
 
 sheet = walk_sheet("hero_walk_sheet.png", "hero", "hero")
 npc_walks = []
+if os.path.exists(os.path.join(SRC, "hero_xmas_walk_sheet.png")):      # the hero's Christmas outfit
+    npc_walks.append(walk_sheet("hero_xmas_walk_sheet.png", "hero_xmas", "hero_xmas"))
 for who in ["researcher", "rival", "shopkeeper", "healer", "gym_leader", "gym_hiker", "gym_kid",
-            "gym2_leader", "gym2_rower", "gym2_swimmer", "gym3_leader", "gym3_picker", "gym3_climber", "loykrathong"]:
+            "gym2_leader", "gym2_rower", "gym2_swimmer", "gym3_leader", "gym3_picker", "gym3_climber", "loykrathong", "christmas", "gym4_leader", "gym4_cook", "gym4_ranger"]:
     if os.path.exists(os.path.join(SRC, f"npc_{who}_walk_sheet.png")):
         npc_walks.append(walk_sheet(f"npc_{who}_walk_sheet.png", f"npc_{who}", f"npc_{who}"))
 
@@ -329,7 +331,12 @@ for src, names in [
         ("monsters_new_c", ["wild_water_betta", "wild_ghost_krathong", "wild_electric_firefly",
                             "wild_leaf_hyacinth", "wild_fire_kingfisher"]),
         ("monsters_new_d", ["wild_water_dugong", "wild_electric_jelly", "wild_ghost_conch",
-                            "wild_rock_hermit"])]:
+                            "wild_rock_hermit"]),
+        ("monsters_new_e", ["wild_wind_swift"]),
+        ("monsters_new_f", ["wild_ice_fawn"]),
+        ("monsters_new_g", ["wild_fire_fireback", "wild_water_macaque", "wild_rock_boar", "wild_leaf_mushroom"]),
+        ("monsters_new_h", ["wild_leaf_sunflower", "wild_wind_bee", "wild_normal_catsiam", "wild_ghost_scarecrow"]),
+        ("monsters_new_i", ["wild_wind_owl", "wild_ice_bear", "wild_rock_goral", "wild_leaf_cherry"])]:
     if not os.path.exists(os.path.join(SRC, src + ".png")):
         continue
     new_strips.append(lineup(src + ".png", names, 64, 64, "monsters", src[9:] + "_64x64.png", 24))
@@ -347,7 +354,9 @@ BASE_NAMES = {"starters": ["starter_fire_lamb", "starter_water_narwhal", "starte
               "new_b": ["wild_electric_gecko", "wild_rock_snail", "wild_ghost_kite",
                         "wild_normal_rooster", "wild_normal_buffalo"],
               "new_c": ["wild_water_betta", "wild_ghost_krathong", "wild_electric_firefly",
-                        "wild_leaf_hyacinth", "wild_fire_kingfisher"]}
+                        "wild_leaf_hyacinth", "wild_fire_kingfisher"],
+              "new_e": ["wild_wind_swift"],
+              "new_f": ["wild_ice_fawn"]}
 EVO_CELL = {"evo1": 72, "evo2": 80}
 for group, base in BASE_NAMES.items():
     for stage, cell in EVO_CELL.items():
@@ -376,6 +385,14 @@ if os.path.exists(os.path.join(SRC, "monsters_zodiac2.png")):
     if os.path.exists(os.path.join(SRC, "monsters_zodiac2_back.png")):
         new_strips.append(lineup("monsters_zodiac2_back.png", [n + "_back" for n in zn], 80, 80, "monsters",
                                  "zodiac2_back_80x80.png", 32, match=zn))
+
+# The third pair of zodiac spirits, the same way.
+if os.path.exists(os.path.join(SRC, "monsters_zodiac3.png")):
+    zn = ["zodiac_wind_sagittarius", "zodiac_ice_capricorn"]
+    new_strips.append(lineup("monsters_zodiac3.png", zn, 80, 80, "monsters", "zodiac3_80x80.png", 32, each=True))
+    if os.path.exists(os.path.join(SRC, "monsters_zodiac3_back.png")):
+        new_strips.append(lineup("monsters_zodiac3_back.png", [n + "_back" for n in zn], 80, 80, "monsters",
+                                 "zodiac3_back_80x80.png", 32, match=zn))
 
 # The legendary monster: one sprite on its own sheet, front view only, in a final-form cell.
 if os.path.exists(os.path.join(SRC, "monsters_legend.png")):

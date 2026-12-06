@@ -9,7 +9,8 @@ const TYPES = {
   electric: { name: 'ไฟฟ้า', color: '#c99a10' },
   rock:     { name: 'หิน',    color: '#8a745f' },
   ghost:    { name: 'ผี',     color: '#8560b8' },
-  wind:     { name: 'ลม',     color: '#3fa9b8' },
+  wind:     { name: 'ลม',     color: '#3fa9bf' },
+  ice:      { name: 'น้ำแข็ง', color: '#5aa7d8' },
   // the legendary monster's own type: outside the match-up table, so it is left out of it
   legend:   { name: 'ตำนาน', color: '#c08a12', hidden: true },
 };
@@ -18,18 +19,20 @@ const TYPES = {
 const STRONG = 1.5, WEAK = 0.67;
 // Every type is weak to at least one other:
 //   fire <- water, rock      water <- leaf, electric    leaf <- fire
-//   electric <- rock         rock <- water, leaf        ghost <- ghost, fire, wind
-//   normal <- rock           wind <- electric, rock
-// Wind blows leaves and spirits away, but stone and lightning stand up to it.
+//   electric <- rock         rock <- water, leaf        ghost <- ghost, fire
+//   normal <- rock           wind <- electric           ice <- fire, rock
+// Wind blows leaves away and fans out small fires, but cannot move rock or outrun lightning.
 const TYPE_CHART = {
-  fire:     { leaf: STRONG, ghost: STRONG, water: WEAK, rock: WEAK, fire: WEAK },
+  fire:     { leaf: STRONG, ghost: STRONG, ice: STRONG, water: WEAK, rock: WEAK, fire: WEAK },
+  // ice freezes plants and stills the wind, but melts in fire and shatters on rock
+  ice:      { leaf: STRONG, wind: STRONG, fire: WEAK, water: WEAK, ice: WEAK },
+  wind:     { leaf: STRONG, fire: STRONG, rock: WEAK, electric: WEAK, wind: WEAK },
   water:    { fire: STRONG, rock: STRONG, leaf: WEAK, water: WEAK },
   leaf:     { water: STRONG, rock: STRONG, fire: WEAK, leaf: WEAK, wind: WEAK },
   electric: { water: STRONG, wind: STRONG, leaf: WEAK, rock: WEAK, electric: WEAK },
-  rock:     { fire: STRONG, electric: STRONG, normal: STRONG, wind: STRONG, leaf: WEAK, rock: WEAK },
+  rock:     { fire: STRONG, electric: STRONG, normal: STRONG, ice: STRONG, leaf: WEAK, rock: WEAK },
   ghost:    { ghost: STRONG, normal: WEAK },
   normal:   { rock: WEAK, ghost: WEAK },
-  wind:     { leaf: STRONG, ghost: STRONG, rock: WEAK, electric: WEAK, wind: WEAK },
 };
 
 const MAX_MOVES = 4;      // a monster remembers at most this many moves
@@ -110,6 +113,8 @@ const MOVES = {
   earth_stars:   { name: 'ธรณีพฤษภดารา',   type: 'rock',     power: 90 },
   star_sting:    { name: 'เหล็กในดารา',      type: 'ghost',    power: 70 },
   tail_thunder:  { name: 'หางอัสนีพิจิก',    type: 'electric', power: 90 },
+  star_arrow:    { name: 'ศรดาวตก',          type: 'wind',     power: 90 },
+  aurora_horn:   { name: 'เขาแสงเหนือ',       type: 'ice',      power: 90 },
   // moves of the sea monsters (stage 7)
   seagrass_wrap: { name: 'สาหร่ายพันตัว',   type: 'leaf',     power: 55 },
   tide_hug:      { name: 'กอดคลื่นยักษ์',    type: 'water',    power: 80 },
@@ -119,6 +124,43 @@ const MOVES = {
   spirit_wave:   { name: 'คลื่นวิญญาณ',      type: 'ghost',    power: 80 },
   claw_pinch:    { name: 'ก้ามหนีบ',          type: 'normal',   power: 55 },
   shell_crash:   { name: 'เปลือกหินถล่ม',    type: 'rock',     power: 80 },
+  // moves of the Frost Peak monsters (stage 10)
+  mist_hoot:     { name: 'เสียงฮูกหมอก',        type: 'wind',     power: 55 },
+  cloud_dive:    { name: 'โฉบทะเลหมอก',         type: 'wind',     power: 85 },
+  frost_paw:     { name: 'อุ้งเท้าน้ำแข็ง',       type: 'ice',      power: 55 },
+  blizzard_maul: { name: 'ตะปบพายุหิมะ',        type: 'ice',      power: 85 },
+  cliff_butt:    { name: 'ขวิดหน้าผา',           type: 'rock',     power: 55 },
+  avalanche:     { name: 'หินถล่มยอดดอย',       type: 'rock',     power: 85 },
+  petal_drift:   { name: 'กลีบซากุระดอย',        type: 'leaf',     power: 55 },
+  blossom_storm: { name: 'พายุนางพญาเสือโคร่ง', type: 'leaf',     power: 85 },
+  // moves of the sunflower-field monsters (stage 9)
+  sun_petal:     { name: 'กลีบตะวัน',          type: 'leaf',     power: 55 },
+  solar_bloom:   { name: 'ทานตะวันบานสะพรั่ง', type: 'leaf',     power: 85 },
+  honey_sting:   { name: 'เหล็กในน้ำผึ้ง',     type: 'wind',     power: 55 },
+  swarm_gale:    { name: 'พายุฝูงผึ้ง',         type: 'wind',     power: 85 },
+  cat_claw:      { name: 'ข่วนวิเชียร',         type: 'normal',   power: 55 },
+  lucky_pounce:  { name: 'ตะครุบนำโชค',        type: 'normal',   power: 85 },
+  straw_curse:   { name: 'คำสาปฟาง',           type: 'ghost',    power: 55 },
+  crow_storm:    { name: 'ฝูงกาอาถรรพ์',       type: 'ghost',    power: 85 },
+  // moves of the hot-spring monsters (stage 8)
+  ember_peck:    { name: 'จิกถ่านแดง',       type: 'fire',     power: 55 },
+  blaze_tail:    { name: 'หางไฟลุกโชน',     type: 'fire',     power: 80 },
+  hot_splash:    { name: 'สาดน้ำร้อน',        type: 'water',    power: 55 },
+  steam_geyser:  { name: 'น้ำพุร้อนพุ่ง',      type: 'water',    power: 80 },
+  lava_tusk:     { name: 'เขี้ยวลาวา',        type: 'rock',     power: 55 },
+  magma_rush:    { name: 'พุ่งชนแมกมา',      type: 'fire',     power: 80 },
+  spore_steam:   { name: 'สปอร์ไอร้อน',      type: 'leaf',     power: 55 },
+  mycel_bloom:   { name: 'ดอกเห็ดบาน',       type: 'leaf',     power: 80 },
+  // ice moves (the snow fawn line)
+  frost_breath:  { name: 'ลมหนาว',         type: 'ice',      power: 45 },
+  ice_shard:     { name: 'เกล็ดน้ำแข็ง',     type: 'ice',      power: 65 },
+  snow_storm:    { name: 'พายุหิมะ',         type: 'ice',      power: 80 },
+  crystal_horn:  { name: 'เขาคริสตัล',       type: 'ice',      power: 90 },
+  // wind moves (the wind swiftlet line)
+  breeze:        { name: 'ลมโชย',          type: 'wind',     power: 45 },
+  wind_slash:    { name: 'ใบมีดลม',         type: 'wind',     power: 65 },
+  whirlwind:     { name: 'ลมหมุนวน',        type: 'wind',     power: 80 },
+  storm_wing:    { name: 'ปีกวายุ',          type: 'wind',     power: 90 },
   // moves of the wind monsters
   gust:          { name: 'ลมกรรโชก',        type: 'wind',     power: 45 },
   cloud_puff:    { name: 'ปุยเมฆพัด',        type: 'wind',     power: 45 },
@@ -399,6 +441,27 @@ SPECIES.legend = { name: 'คชานภา', type: 'legend', img: 'legend_sky_
                    hp: 255, atk: 255, def: 255, spd: 255, moves: [[1, 'tackle']] };
 const LEGEND_AFTER = 3;
 
+// ---- The wind swiftlet (stage 6 onward): a small hovering swiftlet that grows into a
+// wind spirit bird. Uncommon: one evolution at Lv.30.
+SPECIES.swift = { name: 'นางแอ่นลม', type: 'wind', img: 'wild_wind_swift',
+                  hp: 52, atk: 62, def: 46, spd: 82,
+                  moves: [[1, 'tackle'], [1, 'breeze'], [12, 'peck'], [22, 'wind_slash']],
+                  evolve: { level: 30, to: 'swift2' } };
+SPECIES.swift2 = { name: 'วายุปักษา', type: 'wind', img: 'wild_wind_swift_evo1',
+                   hp: 70, atk: 84, def: 60, spd: 98,
+                   moves: [[1, 'tackle'], [1, 'breeze'], [12, 'peck'], [22, 'wind_slash'], [30, 'whirlwind'], [36, 'storm_wing']] };
+
+// ---- The snow fawn (ice): a fluffy fawn with ice-crystal antlers that grows into a crystal
+// deer. It lives high on Doi Mok Yen, and comes down to every field during Christmas.
+SPECIES.fawn = { name: 'กวางหิมะน้อย', type: 'ice', img: 'wild_ice_fawn',
+                 hp: 56, atk: 58, def: 54, spd: 66,
+                 moves: [[1, 'tackle'], [1, 'frost_breath'], [10, 'horn_charge'], [18, 'ice_shard']],
+                 evolve: { level: 30, to: 'fawn2' } };
+SPECIES.fawn2 = { name: 'กวางคริสตัล', type: 'ice', img: 'wild_ice_fawn_evo1',
+                  hp: 74, atk: 82, def: 70, spd: 84,
+                  moves: [[1, 'tackle'], [1, 'frost_breath'], [10, 'horn_charge'], [18, 'ice_shard'],
+                          [30, 'snow_storm'], [36, 'crystal_horn']] };
+
 // ---- Rarity. Rarer monsters turn up less often in the grass (enc multiplies their weight in
 // the encounter tables) and evolve on harder terms.
 const RARITY = {
@@ -426,6 +489,7 @@ const FAMILY = {
   kite: ['rare', [20, 'stone_rock']], durian: ['rare', [20, 'stone_rock']],
   betta: ['common', [20]], hyacinth: ['common', [20]],
   firefly: ['uncommon', [30]], kingfisher: ['uncommon', [30]],
+  swift: ['uncommon', [30]], fawn: ['uncommon', [30]],
   krathong: ['rare', [20, 'stone_water']],
   swallow: ['common', [20]], squirrel: ['common', [20]],
   cloud: ['uncommon', [30]], chime: ['uncommon', [30]],
@@ -461,7 +525,13 @@ SPECIES.taurus = { name: 'พฤษภศิลาดาว', type: 'rock', img:
 SPECIES.scorpio = { name: 'พิจิกอัสนี', type: 'electric', img: 'zodiac_electric_scorpio', rarity: 'zodiac',
                     hp: 66, atk: 86, def: 68, spd: 86,
                     moves: [[1, 'tackle'], [1, 'spark'], [1, 'star_sting'], [1, 'tail_thunder']] };
-const ZODIAC = ['leo', 'pisces', 'taurus', 'scorpio'];
+SPECIES.sagittarius = { name: 'ธนูวายุดารา', type: 'wind', img: 'zodiac_wind_sagittarius', rarity: 'zodiac',
+                        hp: 66, atk: 88, def: 62, spd: 90,
+                        moves: [[1, 'tackle'], [1, 'breeze'], [1, 'star_roar'], [1, 'star_arrow']] };
+SPECIES.capricorn = { name: 'มกรหิมะดารา', type: 'ice', img: 'zodiac_ice_capricorn', rarity: 'zodiac',
+                      hp: 82, atk: 76, def: 80, spd: 68,
+                      moves: [[1, 'tackle'], [1, 'frost_breath'], [1, 'star_fall'], [1, 'aurora_horn']] };
+const ZODIAC = ['leo', 'pisces', 'taurus', 'scorpio', 'sagittarius', 'capricorn'];
 
 // ---- The sea monsters of Ao Dao Thale (stage 7). They live only late in the game, so they
 // are as strong as an evolved form and do not evolve.
@@ -477,6 +547,46 @@ SPECIES.conch = { name: 'สังข์วิญญาณ', type: 'ghost', img:
 SPECIES.hermit = { name: 'ปูเสฉวนศิลา', type: 'rock', img: 'wild_rock_hermit', rarity: 'common',
                    hp: 70, atk: 76, def: 84, spd: 40,
                    moves: [[1, 'tackle'], [1, 'pebble'], [1, 'claw_pinch'], [30, 'shell_crash']] };
+// ---- The monsters of the Hot Springs Valley (stage 8): late-game, as strong as an evolved
+// form, and they do not evolve.
+SPECIES.fireback = { name: 'ไก่ฟ้าพญาลอ', type: 'fire', img: 'wild_fire_fireback', rarity: 'rare',
+                     hp: 70, atk: 86, def: 62, spd: 84,
+                     moves: [[1, 'tackle'], [1, 'ember'], [1, 'ember_peck'], [34, 'blaze_tail']] };
+SPECIES.macaque = { name: 'ลิงแสมน้ำอุ่น', type: 'water', img: 'wild_water_macaque', rarity: 'uncommon',
+                    hp: 78, atk: 66, def: 68, spd: 70,
+                    moves: [[1, 'tackle'], [1, 'bubble'], [1, 'hot_splash'], [34, 'steam_geyser']] };
+SPECIES.boar = { name: 'หมูป่าลาวา', type: 'rock', img: 'wild_rock_boar', rarity: 'common',
+                 hp: 80, atk: 82, def: 80, spd: 44,
+                 moves: [[1, 'tackle'], [1, 'pebble'], [1, 'lava_tusk'], [34, 'magma_rush']] };
+SPECIES.mushroom = { name: 'เห็ดไอร้อน', type: 'leaf', img: 'wild_leaf_mushroom', rarity: 'common',
+                     hp: 76, atk: 64, def: 72, spd: 52,
+                     moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'spore_steam'], [34, 'mycel_bloom']] };
+// ---- The monsters of the Sunflower Fields (stage 9): late-game, and they do not evolve.
+SPECIES.sunflower = { name: 'ทานตะวันน้อย', type: 'leaf', img: 'wild_leaf_sunflower', rarity: 'common',
+                      hp: 74, atk: 70, def: 70, spd: 62,
+                      moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'sun_petal'], [38, 'solar_bloom']] };
+SPECIES.bee = { name: 'ผึ้งหลวงลมทอง', type: 'wind', img: 'wild_wind_bee', rarity: 'uncommon',
+                hp: 62, atk: 80, def: 58, spd: 92,
+                moves: [[1, 'tackle'], [1, 'breeze'], [1, 'honey_sting'], [38, 'swarm_gale']] };
+SPECIES.catsiam = { name: 'แมววิเชียรมาศ', type: 'normal', img: 'wild_normal_catsiam', rarity: 'rare',
+                    hp: 72, atk: 84, def: 64, spd: 90,
+                    moves: [[1, 'tackle'], [1, 'cat_claw'], [1, 'star_roar'], [38, 'lucky_pounce']] };
+SPECIES.scarecrow = { name: 'หุ่นไล่กาหลอน', type: 'ghost', img: 'wild_ghost_scarecrow', rarity: 'uncommon',
+                      hp: 80, atk: 76, def: 74, spd: 56,
+                      moves: [[1, 'tackle'], [1, 'candle_wisp'], [1, 'straw_curse'], [38, 'crow_storm']] };
+// ---- The monsters of the Frost Peak (stage 10): late-game, and they do not evolve.
+SPECIES.owl = { name: 'นกเค้าทะเลหมอก', type: 'wind', img: 'wild_wind_owl', rarity: 'uncommon',
+                hp: 70, atk: 78, def: 66, spd: 88,
+                moves: [[1, 'tackle'], [1, 'breeze'], [1, 'mist_hoot'], [42, 'cloud_dive']] };
+SPECIES.bear = { name: 'หมีควายน้ำค้างแข็ง', type: 'ice', img: 'wild_ice_bear', rarity: 'rare',
+                 hp: 92, atk: 88, def: 76, spd: 54,
+                 moves: [[1, 'tackle'], [1, 'frost_breath'], [1, 'frost_paw'], [42, 'blizzard_maul']] };
+SPECIES.goral = { name: 'เลียงผาศิลา', type: 'rock', img: 'wild_rock_goral', rarity: 'common',
+                  hp: 78, atk: 80, def: 86, spd: 60,
+                  moves: [[1, 'tackle'], [1, 'pebble'], [1, 'cliff_butt'], [42, 'avalanche']] };
+SPECIES.cherry = { name: 'ภูตนางพญาเสือโคร่ง', type: 'leaf', img: 'wild_leaf_cherry', rarity: 'common',
+                   hp: 72, atk: 74, def: 70, spd: 76,
+                   moves: [[1, 'tackle'], [1, 'vine_tangle'], [1, 'petal_drift'], [42, 'blossom_storm']] };
 const ZODIAC_CHANCE = 0.01, ZODIAC_LEVEL_UP = 2, ZODIAC_FLEE = 0.10;
 
 const STARTERS = ['lamb', 'narwhal', 'pangolin'];
@@ -520,19 +630,34 @@ const ENCOUNTERS = {
                                        ['durian2', 10], ['krathong2', 8], ['gecko2', 8], ['beetle2', 8],
                                        ['tortoise3', 4], ['moth3', 4], ['beetle3', 4]] },
   // Doi Mok Yen (stage 6): tea terraces, then the misty pine forest; mostly evolved forms
-  route_k: { levels: [24, 27], table: [['gecko2', 14], ['firefly2', 12], ['kite2', 12], ['bat2', 12], ['durian2', 10],
+  route_k: { levels: [24, 27], table: [['swift', 12], ['gecko2', 14], ['firefly2', 12], ['kite2', 12], ['bat2', 12], ['durian2', 10],
                                        ['hyacinth2', 10], ['rooster2', 10], ['snail2', 10], ['beetle2', 8],
                                        ['swallow2', 12], ['squirrel2', 12], ['cloud', 10], ['chime', 10]] },
-  route_l: { levels: [26, 30], table: [['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
+  route_l: { levels: [26, 30], table: [['fawn', 4], ['swift', 10], ['swift2', 3], ['moth2', 12], ['kite2', 12], ['tortoise2', 12], ['gecko2', 10], ['firefly2', 10],
                                        ['kingfisher2', 10], ['buffalo2', 10], ['krathong2', 8],
                                        ['beetle3', 5], ['moth3', 5], ['tortoise3', 5],
                                        ['swallow2', 10], ['squirrel2', 10], ['cloud2', 8], ['chime2', 8], ['fox2', 8]] },
   // Ao Dao Thale (stage 7): the four sea monsters, with some evolved forms
-  route_m: { levels: [28, 31], table: [['jelly', 16], ['hermit', 16], ['conch', 10], ['dugong', 6], ['crab2', 10],
+  route_m: { levels: [28, 31], table: [['swift', 8], ['jelly', 16], ['hermit', 16], ['conch', 10], ['dugong', 6], ['crab2', 10],
                                        ['duck2', 10], ['betta2', 10], ['kingfisher2', 8], ['tortoise2', 6], ['narwhal2', 4]] },
-  route_n: { levels: [30, 33], table: [['hermit', 14], ['jelly', 14], ['conch', 12], ['dugong', 8], ['krathong2', 8],
+  route_n: { levels: [30, 33], table: [['swift2', 6], ['hermit', 14], ['jelly', 14], ['conch', 12], ['dugong', 8], ['krathong2', 8],
                                        ['kite2', 8], ['buffalo2', 8], ['tortoise3', 5], ['moth3', 5], ['beetle3', 4],
                                        ['narwhal3', 4]] },
+  // the Hot Springs Valley (stage 8): the four hot-spring monsters, with some evolved forms
+  route_o: { levels: [32, 35], table: [['macaque', 14], ['mushroom', 14], ['boar', 12], ['fireback', 4], ['frog2', 10],
+                                       ['kingfisher2', 8], ['durian2', 8], ['snail2', 8], ['fawn', 3]] },
+  route_p: { levels: [34, 37], table: [['boar', 14], ['macaque', 12], ['mushroom', 12], ['fireback', 6], ['kingfisher2', 8],
+                                       ['tortoise3', 5], ['moth3', 5], ['beetle3', 5], ['swift2', 5]] },
+  // the Sunflower Fields (stage 9): the four field monsters, with some evolved forms
+  route_q: { levels: [38, 41], table: [['sunflower', 16], ['bee', 14], ['scarecrow', 10], ['catsiam', 4], ['rooster2', 10],
+                                       ['buffalo2', 10], ['durian2', 8], ['swift2', 6], ['fawn', 3]] },
+  route_r: { levels: [40, 43], table: [['scarecrow', 14], ['bee', 12], ['sunflower', 12], ['catsiam', 6], ['boar', 8],
+                                       ['macaque', 6], ['kite2', 8], ['moth3', 5], ['beetle3', 5], ['fireback', 3]] },
+  // the Frost Peak (stage 10): the four peak monsters, with the cold-loving ones from before
+  route_s: { levels: [42, 45], table: [['goral', 16], ['cherry', 16], ['owl', 12], ['bear', 4], ['fawn2', 8],
+                                       ['swift2', 8], ['tortoise3', 6], ['snail2', 6], ['moth3', 4]] },
+  route_t: { levels: [44, 47], table: [['owl', 14], ['cherry', 12], ['goral', 12], ['bear', 7], ['fawn2', 8],
+                                       ['bee', 6], ['scarecrow', 6], ['boar', 6], ['beetle3', 5], ['kite2', 4]] },
 };
 // the rival's team for the rematch at the end of Route 1: [species, level]; "starter2" is
 // the first evolution of the starter he took
@@ -572,6 +697,28 @@ const BAY_TRAINERS = {
   swimmer: { name: 'นักดำน้ำน้องปะการัง', flag: 'r7t2', team: [['jelly', 31], ['conch', 31], ['duck2', 32]] },
 };
 const RIVAL_BAY = [['kite2', 32], ['betta2', 32], ['hermit', 33], ['rooster2', 33], ['starter3', 35]];
+// Stage 8: the Fire Gym and the trainers of the valley
+const GYM4 = {
+  cook:   { name: 'ลุงต้มไข่ธารร้อน',   flag: 'g4a',    team: [['frog2', 34], ['kingfisher2', 34], ['fireback', 35]] },
+  ranger: { name: 'เจ้าหน้าที่อุทยานน้องเพลิน', flag: 'g4b', team: [['boar', 35], ['durian2', 35], ['mushroom', 36]] },
+  leader: { name: 'หัวหน้ายิมเพลิง',    flag: 'badge4', team: [['kingfisher2', 37], ['frog2', 37], ['boar', 38], ['fireback', 38], ['lamb3', 40]] },
+};
+// Stage 9: the trainers of the Sunflower Fields, and the rival's full team at the far end
+// Stage 10: the trainers of the Frost Peak, and the Peak Guardian at the far end
+const PEAK_TRAINERS = {
+  hiker:   { name: 'นักเดินป่าลุงหนาว', flag: 'r10t1', team: [['goral', 43], ['tortoise3', 43], ['owl', 44]] },
+  climber: { name: 'นักปีนผาสาวน้ำค้าง', flag: 'r10t2', team: [['cherry', 44], ['fawn2', 44], ['bear', 45]] },
+};
+const GUARDIAN_PEAK = [['owl', 46], ['goral', 46], ['fawn2', 47], ['cherry', 47], ['bee', 47], ['bear', 49]];
+const FIELD_TRAINERS = {
+  farmer: { name: 'ลุงชาวไร่ทานตะวัน', flag: 'r9t1', team: [['boar', 39], ['catsiam', 40], ['sunflower', 40]] },
+  kid:    { name: 'เด็กเลี้ยงผึ้งน้องน้ำผึ้ง', flag: 'r9t2', team: [['bee', 40], ['mushroom', 40], ['swift2', 41]] },
+};
+const RIVAL_FIELD = [['kite2', 42], ['betta2', 42], ['hermit', 43], ['fireback', 43], ['scarecrow', 44], ['starter3', 46]];
+const SPRING_TRAINERS = {
+  hiker:  { name: 'นักเดินป่าแช่น้ำร้อน', flag: 'r8t1', team: [['snail2', 33], ['tortoise2', 33], ['boar', 34]] },
+  picker: { name: 'สาวเก็บเห็ดน้องหอม', flag: 'r8t2', team: [['mushroom', 34], ['hyacinth2', 34], ['macaque', 35]] },
+};
 
 // Trainers along Route 2 (stage 3): each fights once, when spoken to.
 const ROUTE2_TRAINERS = {
@@ -613,6 +760,52 @@ const GYM_STONES = 3;      // stones each gym leader gives
 const GOLD_START = 300, GOLD_WILD = 6, GOLD_TRAINER = 12.5;      // halved from 12 / 25
 const ENCOUNTER_CHANCE = 0.13;
 
+// ---- Shiny monsters: a wild monster may, rarely, come in special colours (✦).
+// "?shiny=1" in the address makes every wild monster shiny (for testing).
+const SHINY_CHANCE = 1 / 300;
+
+// ---- The monster book: rewards for the number of different monsters caught.
+// [how many, [[item or 'gold', amount], ...], what it says]
+const DEX_REWARDS = [
+  [10, [['capsule', 10]], 'แคปซูล 10 ลูก'],
+  [20, [['capsule_gold', 5], ['gold', 2000]], 'แคปซูลทอง 5 ลูก และเหรียญทอง 2000 ทอง'],
+  [30, [['potion_plus', 10], ['stone_rock', 1], ['stone_water', 1]], 'ยาชั้นดี 10 ขวด หินวิวัฒน์ศิลาและวารีอย่างละก้อน'],
+  [40, [['capsule_gold', 10], ['gold', 5000]], 'แคปซูลทอง 10 ลูก และเหรียญทอง 5000 ทอง'],
+  [50, [['potion_plus', 15], ['capsule_gold', 10], ['gold', 8000]], 'ยาชั้นดี 15 ขวด แคปซูลทอง 10 ลูก และเหรียญทอง 8000 ทอง'],
+  [60, [['capsule_gold', 20], ['gold', 15000]], 'แคปซูลทอง 20 ลูก และเหรียญทอง 15000 ทอง'],
+];
+
+// ---- The Challenge Tower (opens with the Fire Gym's badge): one trainer per floor, no top floor.
+// Every 5th floor is a boss; checkpoints let a new run start at floor 1, 6, 11, ...
+const TOWER = {
+  level: (f) => Math.min(55, 34 + f),                     // the foes' level on floor f
+  size: (f) => Math.min(6, f < 10 ? 3 : f < 20 ? 4 : f < 30 ? 5 : 6),
+  gold: (f) => 100 + 20 * f,                              // on top of the usual prize money
+  // boss rewards, the first time a floor is cleared: every 5th floor, and more every 10th
+  boss5: [['capsule_gold', 2], ['potion_plus', 3]], boss5Text: 'แคปซูลทอง 2 ลูก และยาชั้นดี 3 ขวด',
+  boss10: [['stone_rock', 1], ['stone_water', 1], ['gold', 2000]], boss10Text: 'หินวิวัฒน์ศิลาและวารีอย่างละก้อน และเหรียญทอง 2000 ทอง',
+  titles: ['นักสู้หอคอย', 'จอมยุทธ์พเนจร', 'นักล่ามอนสเตอร์', 'ศิษย์สำนักหอคอย', 'นักผจญภัย'],
+  sheets: ['chars/npc_gym_hiker', 'chars/npc_gym_kid', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
+           'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_gym4_cook', 'chars/npc_gym4_ranger'],
+  bossSheets: ['chars/npc_gym_leader', 'chars/npc_gym2_leader', 'chars/npc_gym3_leader', 'chars/npc_gym4_leader'],
+};
+
+// ---- Daily missions: three each day (the same three for everyone on that day), reset at midnight.
+const DAILY = {
+  kinds: [
+    { kind: 'catch', need: 3, text: 'จับมอนสเตอร์ 3 ตัว' },
+    { kind: 'wild', need: 6, text: 'ชนะมอนสเตอร์ป่า 6 ครั้ง' },
+    { kind: 'type', need: 3, text: 'ชนะมอนสเตอร์ธาตุ{T} 3 ตัว' },
+    { kind: 'move', need: 8, text: 'ใช้ท่าธาตุ{T} 8 ครั้ง' },
+    { kind: 'steps', need: 400, text: 'เดิน 400 ก้าว' },
+  ],
+  types: ['fire', 'water', 'leaf', 'electric', 'rock', 'ghost', 'normal'],
+  rewards: [['gold', 400, 'เหรียญทอง 400 ทอง'], ['capsule', 4, 'แคปซูล 4 ลูก'], ['potion', 4, 'ยา 4 ขวด'],
+            ['capsule_gold', 1, 'แคปซูลทอง 1 ลูก'], ['potion_plus', 1, 'ยาชั้นดี 1 ขวด']],
+  bonus: [['capsule_gold', 3], ['potion_plus', 2], ['gold', 500]],
+  bonusText: 'แคปซูลทอง 3 ลูก ยาชั้นดี 2 ขวด และเหรียญทอง 500 ทอง',
+};
+
 // ---- Seasonal event: the Loy Krathong festival (full moon of the 12th Thai month,
 // 24 November 2026). It runs for about two weeks around the night itself; "?event=loykrathong"
 // in the address turns it on at any time (for testing), "?event=off" turns it off.
@@ -627,11 +820,27 @@ const LOY_KRATHONG = {
            ['ขอให้แข็งแรงทั้งทีม', 'potion_plus', 3, 'ยาชั้นดี 3 ขวด'],
            ['ขอให้ร่ำรวยเงินทอง', 'gold', 1000, 'เหรียญทอง 1000 ทอง']],
 };
-function loyKrathongOn() {
+// Is a seasonal event on? "?event=<name>" turns one on (and the others off), "?event=off" all off.
+function eventOn(name, ev) {
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('event') : null;
-  if (q === 'loykrathong') return true;
-  if (q === 'off') return false;
+  if (q) return q === name;
   const now = new Date();
-  return now >= LOY_KRATHONG.start && now < LOY_KRATHONG.end;
+  return now >= ev.start && now < ev.end;
 }
+function loyKrathongOn() { return eventOn('loykrathong', LOY_KRATHONG); }
+
+// ---- Seasonal event: Christmas, all of December 2026 ("?event=christmas" to test).
+// Uncle Krit has lost five wrapped presents across the land; find them all for a reward.
+const CHRISTMAS = {
+  name: 'เทศกาลคริสต์มาส', flag: 'xm26',
+  start: new Date(2026, 11, 1), end: new Date(2027, 0, 1),        // 1 - 31 Dec 2026 (local time)
+  iceChance: 0.15,               // share of wild encounters that are snow fawns during the event
+  // where the lost presents are: [map, column, row, where it is said to be]
+  boxes: [['village', 2, 12, 'หมู่บ้านต้นกล้า'], ['route1', 4, 7, 'เส้นทางที่ 1'], ['route2', 26, 3, 'เส้นทางที่ 2'],
+          ['town', 21, 7, 'ตลาดน้ำบางบัว'], ['ruins', 22, 13, 'ซากเมืองโบราณ']],
+  gifts: [['capsule', 5, 'แคปซูล 5 ลูก'], ['potion', 5, 'ยา 5 ขวด'], ['capsule_gold', 2, 'แคปซูลทอง 2 ลูก'],
+          ['potion_plus', 2, 'ยาชั้นดี 2 ขวด'], ['gold', 800, 'เหรียญทอง 800 ทอง']],
+  santa: [12, 11], tree: [11, 11],                                  // in the village square
+};
+function christmasOn() { return eventOn('christmas', CHRISTMAS); }
 const PARTY_MAX = 6;

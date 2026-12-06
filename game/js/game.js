@@ -21,6 +21,61 @@
   const b = buf.getContext('2d');
   let S = 2;                                      // screen pixels per logical pixel
 
+  // ---- Graphics: "pixel" (hard pixels, as drawn) or "hd" (smoothed). In HD every picture is
+  // enlarged 4x with Scale2x (EPX) twice, which rounds off the staircase edges of pixel art, the
+  // low-resolution picture is kept at twice the size, and everything is scaled smoothly.
+  // Kept per device; "?gfx=hd" / "?gfx=pixel" in the address overrides it.
+  let HD = (() => {
+    const q = new URLSearchParams(location.search).get('gfx');
+    if (q) return q === 'hd';
+    try { return localStorage.getItem('pm_gfx') === 'hd'; } catch (e) { return false; }
+  })();
+  const HDK = 2;                                  // the low-resolution picture's scale in HD
+  const bufK = () => (HD ? HDK : 1);
+  function scale2x(src) {
+    const w = src.width, h = src.height;
+    const sc = document.createElement('canvas'); sc.width = w; sc.height = h;
+    const sg = sc.getContext('2d'); sg.drawImage(src, 0, 0);
+    const inp = new Uint32Array(sg.getImageData(0, 0, w, h).data.buffer);
+    const out = new ImageData(w * 2, h * 2), o = new Uint32Array(out.data.buffer);
+    const at = (x, y) => inp[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const P = inp[y * w + x], A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+      const i = (y * 2) * (w * 2) + x * 2;
+      o[i] = C === A && C !== D && A !== B ? A : P;
+      o[i + 1] = A === B && A !== C && B !== D ? B : P;
+      o[i + w * 2] = D === C && D !== B && C !== A ? C : P;
+      o[i + w * 2 + 1] = B === D && B !== A && D !== C ? D : P;
+    }
+    const cv = document.createElement('canvas'); cv.width = w * 2; cv.height = h * 2;
+    cv.getContext('2d').putImageData(out, 0, 0);
+    return cv;
+  }
+  const hdCache = new WeakMap();
+  function hdOf(img) {                            // the 4x smoothed copy of a picture, made once
+    let c = hdCache.get(img);
+    if (!c) { c = scale2x(scale2x(img)); c.__hdF = 4; hdCache.set(img, c); }
+    return c;
+  }
+  // In HD, drawImage swaps a picture for its smooth copy and scales the source rectangle to match.
+  function hdDrawing(c) {
+    const draw = c.drawImage.bind(c);
+    c.drawImage = function (img, ...a) {
+      if (!HD) return draw(img, ...a);
+      let src = img, F = 1;
+      if (img.__hdF) F = img.__hdF;                                      // already a high-resolution picture
+      else if (img instanceof HTMLImageElement || img.__static) { src = hdOf(img); F = 4; }
+      else return draw(img, ...a);
+      const smooth = c.imageSmoothingEnabled;
+      c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+      if (a.length === 2) draw(src, a[0], a[1], src.width / F, src.height / F);
+      else if (a.length === 4) draw(src, a[0], a[1], a[2], a[3]);
+      else draw(src, a[0] * F, a[1] * F, a[2] * F, a[3] * F, a[4], a[5], a[6], a[7]);
+      c.imageSmoothingEnabled = smooth;
+    };
+  }
+  hdDrawing(b); hdDrawing(ctx);
+
   function resize() {
     const dpr = window.devicePixelRatio || 1;
     const hint = document.getElementById('hint');
@@ -49,7 +104,8 @@
       canvas.style.width = (canvas.width / dpr) + 'px';
       canvas.style.height = (canvas.height / dpr) + 'px';
     }
-    if (buf.height !== VH) buf.height = VH;
+    if (buf.width !== VW * bufK()) buf.width = VW * bufK();
+    if (buf.height !== VH * bufK()) buf.height = VH * bufK();
   }
   // Where the 480x320 band starts on a tall screen: just above the buttons while walking
   // (so messages are near the thumbs), centred in the free space for battles and the title.
@@ -72,11 +128,12 @@
     });
   }
   function allImages() {
-    const names = ['terrain', 'battle_bg', 'chars/hero', 'chars/npc_researcher', 'chars/npc_rival',
+    const names = ['terrain', 'battle_bg', 'chars/hero', 'chars/hero_xmas', 'chars/npc_researcher', 'chars/npc_rival',
       'chars/npc_shopkeeper', 'chars/npc_healer', 'chars/rival_large',
       'chars/npc_gym_leader', 'chars/npc_gym_hiker', 'chars/npc_gym_kid',
       'chars/npc_gym2_leader', 'chars/npc_gym2_rower', 'chars/npc_gym2_swimmer',
-      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong'];
+      'chars/npc_gym3_leader', 'chars/npc_gym3_picker', 'chars/npc_gym3_climber', 'chars/npc_loykrathong', 'chars/npc_christmas',
+      'chars/npc_gym4_leader', 'chars/npc_gym4_cook', 'chars/npc_gym4_ranger'];
     for (const n of Object.keys(SPRITE_META.objects)) names.push('objects/' + n);
     for (const n of Object.keys(SPRITE_META.buildings)) names.push('buildings/' + n);
     for (const n of Object.keys(SPRITE_META.furniture)) names.push('furniture/' + n);
@@ -139,7 +196,7 @@
              subColor: eff > 1 ? '#2f8a3a' : eff < 1 ? '#c0442f' : '#5a5048' };
   }
   function anyKey() { return new Promise((resolve) => { ui.wait = resolve; }); }
-  function noteCaught(sp) { if (!G.caught.includes(sp)) G.caught.push(sp); }
+  function noteCaught(sp) { if (!G.caught.includes(sp)) G.caught.push(sp); noteSeen(sp); }
   // the collecting goal counts the six basic species only, not their evolved forms
   const goalCaught = () => GOAL_SPECIES.filter((sp) => G.caught.includes(sp));
 
@@ -151,6 +208,7 @@
   function upgradeSave() {
     if (typeof G.gold !== 'number') G.gold = GOLD_START;
     if (!G.tr) G.tr = { level: 1, exp: 0 };
+    if (!Array.isArray(G.seen)) G.seen = G.caught.slice();
     for (const id of Object.keys(ITEMS)) if (typeof G.bag[id] !== 'number') G.bag[id] = 0;
     if (G.flags.badge1 && !G.flags.stones1) { G.flags.stones1 = true; G.bag.stone_rock += GYM_STONES; }
     if (G.flags.badge2 && !G.flags.stones2) { G.flags.stones2 = true; G.bag.stone_water += GYM_STONES; }
@@ -534,14 +592,17 @@
 
   // --------------------------------------------------------------- overworld
   // background tune of each map: the routes and the Rock Gym have their own, the rest share the village's
-  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay'].includes(MAP.id) ? 'route' : 'village');
+  const mapMusic = () => AUDIO.music(['route1', 'route2', 'gym', 'ruins', 'doi', 'gym3', 'bay', 'spring', 'gym4', 'field', 'peak'].includes(MAP.id) ? 'route' : 'village');
   function setMap(id) {
     MAP = MAPS[id] || MAPS.village;
     if (mode !== 'battle') mapMusic();
     if (!groundCache[MAP.id]) {
       const cv = document.createElement('canvas');
-      cv.width = MAP.w * TS; cv.height = MAP.h * TS;
+      const gk = bufK();
+      cv.width = MAP.w * TS * gk; cv.height = MAP.h * TS * gk;
       const g = cv.getContext('2d');
+      hdDrawing(g); g.scale(gk, gk);
+      if (gk > 1) cv.__hdF = gk;
       for (let r = 0; r < MAP.h; r++) for (let c = 0; c < MAP.w; c++) {
         const name = MAP.ground[r][c];
         if (!name) continue;                       // nothing there: stays black
@@ -556,6 +617,7 @@
         g.fillRect(0, 0, w, 3); g.fillRect(0, 0, 3, h); g.fillRect(w - 3, 0, 3, h);
         g.fillRect(0, h - 3, exitCol * TS, 3); g.fillRect((exitCol + 1) * TS, h - 3, w - (exitCol + 1) * TS, 3);
       }
+      if ((XM.on || MAP.snow) && !MAP.indoor) snowOnGround(g, MAP);     // Christmas: a white blanket on the grass
       groundCache[MAP.id] = cv;
     }
     groundCanvas = groundCache[MAP.id];
@@ -626,6 +688,7 @@
 
   function onStep() {
     G.steps++;
+    dailyTick('steps');
     if (G.steps % 25 === 0) save();
     const area = MAP.tall.get(cellKey(pl.c, pl.r));
     if (area && G.party.length && Math.random() < ENCOUNTER_CHANCE) run(() => wildEncounter(area));
@@ -658,18 +721,216 @@
     const list = [];
     for (const t of MAP.things) {
       if (t.x + t.w < camX || t.x > camX + VW || t.y + t.h < camY || t.y > camY + VH) continue;
-      list.push({ sortY: t.sortY, draw: () => b.drawImage(IMG[t.img], t.x - camX, t.y - camY) });
+      const im = (XM.on || MAP.snow) && !MAP.indoor && t.sortY ? snowy(t.img) : IMG[t.img];      // snow on roofs and trees
+      list.push({ sortY: t.sortY, draw: () => b.drawImage(im, t.x - camX, t.y - camY) });
     }
     for (const n of npcs) {
       list.push({ sortY: (n.r + 1) * TS - 1, draw: () => b.drawImage(IMG[n.sheet], 0, DIRS[n.dir][2] * 48, 32, 48,
         n.c * TS - camX, (n.r + 1) * TS - 48 - camY, 32, 48) });
     }
     const frame = pl.moving ? Math.floor(pl.walk / (STEP / 2)) % 4 : 0;
-    list.push({ sortY: py + TS - 1, draw: () => b.drawImage(IMG['chars/hero'], frame * 32, DIRS[pl.dir][2] * 48, 32, 48,
+    list.push({ sortY: py + TS - 1, draw: () => b.drawImage(IMG[heroSheet()], frame * 32, DIRS[pl.dir][2] * 48, 32, 48,
       Math.round(px) - camX, Math.round(py) + TS - 48 - camY, 32, 48) });
     list.sort((a, c) => a.sortY - c.sortY);
     for (const e of list) e.draw();
+    if (MAP.id === 'spring') hotSteam(camX, camY);
+    if (!MAP.indoor) dayNight(camX, camY, px, py);
     if (LK.on && !MAP.indoor) festivalWorld(camX, camY);
+    if (XM.on && !MAP.indoor) christmasWorld(camX, camY);
+    else if (MAP.snow) {                           // the Frost Peak: a cold light and gentle snow
+      b.fillStyle = 'rgba(205,228,255,0.12)'; b.fillRect(0, 0, VW, VH);
+      snowfall(VW, VH, 60);
+    }
+  }
+
+  // ---- steam rising from the hot pools of the Hot Springs Valley
+  const steamCache = new Map();
+  function hotSteam(camX, camY) {
+    if (!steamCache.has(MAP.id)) {
+      const cells = [];
+      for (let r = 0; r < MAP.h; r++) for (let c = 0; c < MAP.w; c++) if (MAP.ground[r][c] === 'pond_c' && (c + r) % 2 === 0) cells.push([c, r]);
+      steamCache.set(MAP.id, cells);
+    }
+    steamCache.get(MAP.id).forEach(([c, r], i) => {
+      for (let k = 0; k < 2; k++) {
+        const life = (clock * 0.35 + i * 0.37 + k * 0.5) % 1;
+        const x = c * TS + 16 + Math.sin(clock * 1.2 + i + k) * 6 - camX, y = r * TS + 20 - life * 40 - camY;
+        if (x < -20 || x > VW + 20 || y < -30 || y > VH + 20) continue;
+        const a = Math.sin(life * Math.PI) * 0.35, rad = 6 + life * 8;
+        b.fillStyle = 'rgba(255,255,255,' + a + ')';
+        b.beginPath(); b.arc(x, y, rad, 0, Math.PI * 2); b.fill();
+      }
+    });
+  }
+
+  // ---- Day and night, from the device's own clock ("?time=day|dusk|night" to test).
+  // Dusk from 17:00, full night 20:00 - 04:00, dawn until 07:00. At night lamp posts
+  // (and a little light around the hero) shine through the dark, and ghosts roam more.
+  const TIME_TEST = { day: 12, dusk: 18, night: 23, dawn: 5.5 }[new URLSearchParams(location.search).get('time')];
+  function hourNow() { const d = new Date(); return TIME_TEST !== undefined ? TIME_TEST : d.getHours() + d.getMinutes() / 60; }
+  function nightLevel() {             // 0 = full day, 1 = full night
+    const h = hourNow();
+    if (h >= 7 && h < 17) return 0;
+    if (h >= 17 && h < 20) return (h - 17) / 3;
+    if (h >= 4 && h < 7) return 1 - (h - 4) / 3;
+    return 1;
+  }
+  const isNight = () => nightLevel() >= 0.5;
+  const shade = document.createElement('canvas');
+  const sc = shade.getContext('2d');
+  function dayNight(camX, camY, px, py) {
+    const n = nightLevel(), h = hourNow();
+    const dusk = h >= 16.5 && h < 20 ? Math.sin(Math.min(1, (h - 16.5) / 3) * Math.PI) : 0;
+    if (dusk > 0) { b.fillStyle = 'rgba(255,140,80,' + (0.18 * dusk) + ')'; b.fillRect(0, 0, VW, VH); }
+    if (n <= 0) return;
+    if (shade.width !== VW || shade.height !== VH) { shade.width = VW; shade.height = VH; }
+    sc.globalCompositeOperation = 'source-over';
+    sc.clearRect(0, 0, VW, VH);
+    sc.fillStyle = 'rgba(12,18,58,' + (0.55 * n) + ')';
+    sc.fillRect(0, 0, VW, VH);
+    // lights cut holes in the dark
+    const lights = [[Math.round(px) - camX + 16, Math.round(py) - camY + 8, 34]];
+    for (const t of MAP.things) {
+      if (t.img === 'objects/lamp_post') lights.push([t.x - camX + t.w / 2, t.y - camY + 14, 62]);
+    }
+    if (XM.on && MAP.id === 'village') lights.push([CHRISTMAS.tree[0] * TS + 16 - camX, CHRISTMAS.tree[1] * TS - camY, 70]);
+    sc.globalCompositeOperation = 'destination-out';
+    for (const [x, y, r] of lights) {
+      if (x < -r || x > VW + r || y < -r || y > VH + r) continue;
+      const g = sc.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      sc.fillStyle = g; sc.beginPath(); sc.arc(x, y, r, 0, Math.PI * 2); sc.fill();
+    }
+    b.drawImage(shade, 0, 0);
+    // and a warm glow around each lamp
+    b.save(); b.globalCompositeOperation = 'lighter';
+    for (const [x, y, r] of lights.slice(1)) {
+      if (x < -r || x > VW + r || y < -r || y > VH + r) continue;
+      const g = b.createRadialGradient(x, y, 0, x, y, r * 0.6);
+      g.addColorStop(0, 'rgba(255,190,90,' + (0.35 * n) + ')'); g.addColorStop(1, 'rgba(255,190,90,0)');
+      b.fillStyle = g; b.beginPath(); b.arc(x, y, r * 0.6, 0, Math.PI * 2); b.fill();
+    }
+    b.restore();
+  }
+
+  // ---- Christmas snow lying on the land: patches over the grass (drawn once into the map's
+  // ground picture) and a cap of snow along the top edge of every roof, tree and fence.
+  function snowOnGround(g, m) {
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let r = 0; r < m.h; r++) for (let c = 0; c < m.w; c++) {
+      const name = m.ground[r][c] || '';
+      const grass = name.startsWith('grass'), tall = name.startsWith('tall_'), high = name === 'plateau_c';
+      if (!grass && !tall && !high) continue;
+      const x = c * TS, y = r * TS;
+      g.fillStyle = grass || high ? 'rgba(246,250,255,0.62)' : 'rgba(246,250,255,0.32)';
+      g.fillRect(x, y, TS, TS);
+      g.fillStyle = '#ffffff';                     // drifts and sparkles
+      for (let i = 0; i < (grass ? 5 : 3); i++) {
+        const w = 2 + Math.floor(rnd() * 5);
+        g.fillRect(x + Math.floor(rnd() * (TS - w)), y + Math.floor(rnd() * (TS - 2)), w, 2);
+      }
+      if (rnd() < 0.25) { g.fillStyle = '#d6e4f3'; g.fillRect(x + Math.floor(rnd() * 28), y + Math.floor(rnd() * 28), 3, 1); }
+    }
+  }
+  const snowyCache = new Map();
+  function snowy(name) {
+    if (snowyCache.has(name)) return snowyCache.get(name);
+    const src = IMG[name], w = src.width, h = src.height;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    const data = g.getImageData(0, 0, w, h), px = data.data;
+    const solid = (x, y) => y >= 0 && px[(y * w + x) * 4 + 3] > 0;
+    // a blanket over the top of the whole shape (the roof, the crown of a tree), fading out lower down
+    const D = Math.max(3, Math.round(h * 0.26));
+    for (let x = 0; x < w; x++) {
+      let y0 = 0;
+      while (y0 < h && !solid(x, y0)) y0++;
+      for (let k = 0; k < D && y0 + k < h; k++) {
+        const i = ((y0 + k) * w + x) * 4;
+        if (!px[i + 3]) continue;
+        let f = k < D * 0.45 ? 0.82 : 0.82 * (1 - (k - D * 0.45) / (D * 0.55));
+        f -= ((x * 13 + k * 7) % 9) / 9 * 0.18;               // a little uneven
+        const lum = (px[i] + px[i + 1] + px[i + 2]) / 3;
+        if (lum < 55) f *= 0.25;                               // keep the dark outlines
+        if (f <= 0) continue;
+        px[i] = px[i] * (1 - f) + 246 * f; px[i + 1] = px[i + 1] * (1 - f) + 250 * f; px[i + 2] = px[i + 2] * (1 - f) + 255 * f;
+      }
+    }
+    const depth = Math.max(2, Math.min(5, Math.round(h / 40)));
+    const colors = [[255, 255, 255], [244, 249, 255], [226, 237, 250], [210, 225, 242], [210, 225, 242]];
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        if (!solid(x, y) || solid(x, y - 1)) continue;        // only surfaces with open sky above
+        // a little lumpy: the snow is a pixel thicker here and there
+        const d = depth + ((x * 7 + y * 3) % 5 === 0 ? 1 : 0);
+        for (let k = 0; k < d && solid(x, y + k); k++) {
+          const i = ((y + k) * w + x) * 4, [cr, cg, cb] = colors[Math.min(k, colors.length - 1)];
+          px[i] = cr; px[i + 1] = cg; px[i + 2] = cb;
+        }
+      }
+    }
+    g.putImageData(data, 0, 0);
+    cv.__static = true;
+    snowyCache.set(name, cv);
+    return cv;
+  }
+
+  // ---- the Christmas look: a decorated tree, the lost presents, falling snow
+  function drawGiftBox(x, y) {
+    x = Math.round(x); y = Math.round(y);
+    b.fillStyle = 'rgba(0,0,0,0.22)'; b.fillRect(x - 10, y + 8, 20, 3);
+    b.fillStyle = '#7a1420'; b.fillRect(x - 10, y - 10, 20, 19);
+    b.fillStyle = '#d62e3a'; b.fillRect(x - 9, y - 9, 18, 17);
+    b.fillStyle = '#ff6b6b'; b.fillRect(x - 9, y - 9, 18, 2);
+    b.fillStyle = '#f5c542'; b.fillRect(x - 2, y - 9, 4, 17); b.fillRect(x - 9, y - 3, 18, 4);
+    b.fillRect(x - 7, y - 15, 5, 5); b.fillRect(x + 2, y - 15, 5, 5);
+    b.fillStyle = '#fff2a8'; b.fillRect(x - 1, y - 9, 1, 17);
+  }
+  function drawTree(px, py) {        // px = centre, py = the bottom of its cell; drawn at twice the pixel size
+    b.save(); b.translate(Math.round(px), Math.round(py)); b.scale(2, 2);
+    const x = 0, y = 0;
+    b.fillStyle = '#5a3a22'; b.fillRect(x - 3, y - 8, 6, 8);
+    const tiers = [[26, 14, 22], [20, 12, 33], [14, 10, 43]];          // [width, height, top offset]
+    for (const [w, h, off] of tiers) {
+      for (let k = 0; k < h; k++) {
+        const ww = Math.round(w * (k + 1) / h);
+        b.fillStyle = k === 0 ? '#2e7d3a' : '#1f6a2c'; b.fillRect(x - ww / 2, y - off + k, ww, 1);
+      }
+    }
+    const lights = ['#ff5a5a', '#ffd23f', '#6ad1ff', '#ff9cf0'];
+    for (let i = 0; i < 12; i++) {
+      const t = [0, 2, 4, 1, 3, 5, 0, 2, 4, 1, 3, 5][i], row = Math.floor(i / 4);
+      const lx = x - 9 + (i % 4) * 6 + row * 1 - (row === 2 ? 3 : 0), ly = y - 14 - row * 10 - (i % 2) * 2;
+      b.fillStyle = Math.floor(clock * 3 + t) % 2 ? lights[i % 4] : '#fff8d0';
+      b.fillRect(lx, ly, 2, 2);
+    }
+    b.fillStyle = Math.floor(clock * 2) % 2 ? '#ffe066' : '#fff6b0';
+    b.fillRect(x - 1, y - 49, 3, 7); b.fillRect(x - 3, y - 47, 7, 3);
+    b.restore();
+  }
+  function snowfall(w, h, n) {
+    for (let i = 0; i < n; i++) {
+      const speed = 16 + (i % 5) * 6, y = (clock * speed + i * 37) % (h + 10) - 5;
+      const x = Math.round(((i * 53 + 11) % w + Math.sin(clock * 0.9 + i) * 8 + w) % w), yy = Math.round(y);
+      const big = i % 3 === 0;
+      b.globalAlpha = 0.9;
+      b.fillStyle = '#cfe3f5';                    // a soft edge, so flakes show on light ground too
+      if (big) { b.fillRect(x - 1, yy, 5, 3); b.fillRect(x, yy - 1, 3, 5); } else b.fillRect(x - 1, yy - 1, 4, 4);
+      b.fillStyle = '#ffffff';
+      if (big) b.fillRect(x, yy, 3, 3); else b.fillRect(x, yy, 2, 2);
+    }
+    b.globalAlpha = 1;
+  }
+  function christmasWorld(camX, camY) {
+    if (MAP.id === 'village') drawTree(CHRISTMAS.tree[0] * TS + 16 - camX, (CHRISTMAS.tree[1] + 1) * TS - camY);
+    CHRISTMAS.boxes.forEach(([map, c, r], i) => {
+      if (map !== MAP.id) return;
+      if (XM.f('b' + i)) { MAP.blocked[r * MAP.w + c] = 0; return; }       // already found: nothing there now
+      drawGiftBox(c * TS + 16 - camX, r * TS + 20 - camY + Math.sin(clock * 2 + i) * 1.5);
+    });
+    b.fillStyle = 'rgba(205,228,255,0.12)'; b.fillRect(0, 0, VW, VH);    // a cold winter light
+    snowfall(VW, VH, 90);
   }
 
   // ---- the Loy Krathong look, drawn on the low-resolution picture
@@ -756,6 +1017,31 @@
       return LK.f('day') !== LK.today() ? 'รับของขวัญประจำวันจากป้าบัวคำได้วันละครั้ง' : null;
     },
   };
+  // ---- Christmas (see CHRISTMAS in data.js)
+  const XM = {
+    on: christmasOn(),
+    f: (k) => G.flags[CHRISTMAS.flag + '_' + k],
+    set: (k, v) => { G.flags[CHRISTMAS.flag + '_' + k] = v; },
+    found: () => CHRISTMAS.boxes.filter((b, i) => XM.f('b' + i)).length,
+    step() {
+      if (!XM.on || !G) return null;
+      if (!XM.f('start')) return 'ไปหาลุงคริสต์ข้างต้นคริสต์มาสที่ลานกลางหมู่บ้านต้นกล้า';
+      const n = XM.found();
+      if (n < CHRISTMAS.boxes.length) {
+        const left = CHRISTMAS.boxes.filter((b, i) => !XM.f('b' + i)).map((b) => b[3]);
+        return 'ตามหากล่องของขวัญที่หายไป ' + n + '/' + CHRISTMAS.boxes.length + ' (' + left.join(', ') + ')';
+      }
+      if (!XM.f('done')) return 'นำกล่องของขวัญกลับไปให้ลุงคริสต์ที่หมู่บ้านต้นกล้า';
+      return XM.f('day') !== LK.today() ? 'รับของขวัญประจำวันจากลุงคริสต์ได้วันละครั้ง' : null;
+    },
+  };
+  // the festival line of the objective guide: whichever event is on
+  function eventStep() {
+    const lk = LK.step();
+    if (lk) return { label: 'ลอยกระทง', text: lk };
+    const xm = XM.step();
+    return xm ? { label: 'คริสต์มาส', text: xm } : null;
+  }
   function isWater(c, r) {
     const g = MAP.ground[r] && MAP.ground[r][c];
     return !!g && (g.startsWith('pond_') || g === 'water' || g === 'deep_water' || (g.startsWith('river_') && !g.startsWith('river_bridge')));
@@ -763,6 +1049,55 @@
   function giveItem(id, n) { if (id === 'gold') G.gold += n; else G.bag[id] = (G.bag[id] || 0) + n; }
 
   const SCENES = {
+    async xm_santa() {
+      if (!XM.f('start')) {
+        await say('โฮ่ โฮ่ โฮ่! สุขสันต์วันคริสต์มาสนะ {ชื่อ}\nลุงชื่อลุงคริสต์ เดินทางมาแจกของขวัญทุกปีเลย');
+        await say('แต่ปีนี้ลมหนาวพัดแรงจนกล่องของขวัญปลิวหายไป ' + CHRISTMAS.boxes.length + ' กล่อง\nช่วยลุงตามหาหน่อยได้ไหม?');
+        await say('ได้ยินว่าตกอยู่แถว ' + CHRISTMAS.boxes.map((b) => b[3]).join(', ') + '\nเห็นกล่องห่อสีแดงผูกโบว์ทองก็หันหน้าเข้าหาแล้วกดตกลงนะ');
+        XM.set('start', true); AUDIO.sfx('fanfare');
+        save();
+      } else if (XM.found() >= CHRISTMAS.boxes.length && !XM.f('done')) {
+        await say('ครบทุกกล่องเลย! ขอบใจมากนะ {ชื่อ}\nเด็ก ๆ ทั่วหมู่บ้านจะได้ของขวัญกันครบแล้ว');
+        XM.set('done', true); AUDIO.sfx('fanfare');
+        G.bag.capsule_gold += 5; G.bag.potion_plus += 5; G.gold += 3000;
+        const gift = { sp: 'fawn', level: 15, exp: 15 * 15 * 15, hp: 0, nick: 'หิมะน้อย',
+                       moves: SPECIES.fawn.moves.filter(([l]) => l <= 15).map((x) => x[1]).slice(-4) };
+        const where = receiveMon(gift);
+        await say('ได้รับแคปซูลทอง 5 ลูก ยาชั้นดี 5 ขวด และเหรียญทอง 3000 ทอง!');
+        await say('และได้รับกวางหิมะน้อย "หิมะน้อย" Lv.15 เข้า' + where + '!\nมันชอบอากาศหนาว ดูแลมันดี ๆ นะ');
+        save();
+      } else if (!XM.f('done')) {
+        await say('ยังขาดอีก ' + (CHRISTMAS.boxes.length - XM.found()) + ' กล่อง\nดูบนเป้าหมายด้านบนจอว่ายังเหลือที่ไหนบ้างนะ');
+      }
+      if (XM.f('start') && !G.flags.outfit_xmas) {
+        G.flags.outfit_xmas = true; AUDIO.sfx('fanfare');
+        await say('อ้อ! ลุงมีของขวัญพิเศษให้ด้วยนะ\nชุดคริสต์มาสสีแดง หมวกขนฟู อุ่นสบายเลยล่ะ');
+        await say('ได้รับชุดคริสต์มาส!\n(เปลี่ยนชุดได้ที่เมนูทีม → เมนูอื่น ๆ → เปลี่ยนชุด)');
+        if (await yesNo('จะใส่ชุดคริสต์มาสเลยไหม?')) { G.outfit = 'xmas'; await say('โฮ่ โฮ่ โฮ่! เหมาะกับเธอมากเลย'); }
+        save();
+      }
+      if (XM.f('day') !== LK.today()) {
+        const [id, n, label] = CHRISTMAS.gifts[rand(CHRISTMAS.gifts.length)];
+        giveItem(id, n); XM.set('day', LK.today()); AUDIO.sfx('confirm');
+        await say('นี่ของขวัญคริสต์มาสประจำวันนี้\nได้รับ' + label + '!  (พรุ่งนี้มารับใหม่ได้อีกนะ)');
+        save();
+      } else if (XM.f('done')) {
+        await say('เมอร์รี่คริสต์มาส! พรุ่งนี้แวะมารับของขวัญใหม่นะ');
+      }
+    },
+    async xm_tree() { await say('ต้นคริสต์มาสประดับไฟระยิบระยับ\nบนยอดมีดาวทองส่องประกาย'); },
+    async xm_box() {
+      const [dx, dy] = DIRS[pl.dir], c = pl.c + dx, r = pl.r + dy;
+      const i = CHRISTMAS.boxes.findIndex(([map, bc, br]) => map === MAP.id && bc === c && br === r);
+      if (i < 0 || XM.f('b' + i)) return;
+      if (!XM.f('start')) { await say('กล่องของขวัญห่อกระดาษสีแดง ผูกโบว์สีทอง\nมีป้ายเขียนว่า "ของลุงคริสต์" ไปถามลุงคริสต์ที่หมู่บ้านต้นกล้าก่อนดีกว่า'); return; }
+      XM.set('b' + i, true); AUDIO.sfx('confirm');
+      MAP.blocked[r * MAP.w + c] = 0;
+      const n = XM.found();
+      await say('เจอกล่องของขวัญของลุงคริสต์แล้ว! (' + n + '/' + CHRISTMAS.boxes.length + ')'
+        + (n >= CHRISTMAS.boxes.length ? '\nครบแล้ว กลับไปหาลุงคริสต์ที่หมู่บ้านต้นกล้ากันเถอะ' : ''));
+      save();
+    },
     async lk_auntie() {
       if (!LK.f('kit')) {
         await say('สุขสันต์วันลอยกระทงจ้ะ {ชื่อ}! ป้าชื่อบัวคำ\nปีนี้ป้าทำกระทงใบตองไว้เยอะเลย');
@@ -1083,7 +1418,7 @@
       'แพ้แล้ว... ขอไปนอนผึ่งแดดบนหาดก่อนนะ',
       'สังข์วิญญาณชอบอยู่ในพงหญ้าทางใต้ของหมู่บ้าน เสียงมันหลอนนิด ๆ'); },
     async rival5() {
-      if (G.flags.stage7) { await say('ทางใต้ของอ่าวคือด่าน 8\nแต่ได้ยินว่ายังไปไม่ได้ ไว้รอดูกันนะ!'); return; }
+      if (G.flags.stage7) { await say('ทางใต้ของอ่าวคือหุบธารน้ำร้อน (ด่าน 8)\nได้ยินว่ามียิมเพลิงอยู่ที่นั่น ไปลองดูสิ!'); return; }
       if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของนายหมดแรงหมดแล้ว ไปดื่มน้ำพุในหมู่บ้านชาวประมงก่อนเถอะ'); return; }
       await say('ในที่สุดก็มาถึงทะเลจนได้! ฉันรอนายอยู่ตรงนี้ทั้งวันเลยนะ');
       await say('ทีมฉันตอนนี้มีห้าตัวแล้ว แถมได้เพื่อนใหม่จากทะเลมาด้วย\nคราวนี้ฉันจะชนะนายให้ได้!');
@@ -1094,13 +1429,162 @@
       G.bag.capsule_gold += 5; G.bag.potion_plus += 5; G.gold += 2000;
       await say('...นายนี่มันเก่งจริง ๆ เลย ฉันยอมรับแล้วล่ะ\nแต่การเดินทางของเรายังไม่จบหรอกนะ!');
       await say('ได้รับแคปซูลทอง 5 ลูก ยาชั้นดี 5 ขวด และเหรียญทอง 2000 ทอง!');
-      await say('ยินดีด้วย! คุณผ่านด่าน 7 แล้ว\nทางใต้ของอ่าวคือด่าน 8 (จะเปิดในเวอร์ชันถัดไป)');
+      await say('ยินดีด้วย! คุณผ่านด่าน 7 แล้ว\nทางใต้ของอ่าวคือด่าน 8 หุบธารน้ำร้อน');
       save();
     },
     async sign_t7_top() { await say('อ่าวดาวทะเล\nทิศเหนือ : ดอยหมอกเย็น   ทิศใต้ : ปลายหาด'); },
     async sign_t7_village() { await say('หมู่บ้านชาวประมง\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
     async sign_t7_pier() { await say('ท่าเรือไม้\nได้ยินว่าปลายสะพานมีลังของที่ชาวประมงลืมไว้'); },
-    async sign_t7_end() { await say('ปลายหาด ทางไปด่าน 8\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+    async sign_t7_end() { await say('ปลายหาด ทางไปหุบธารน้ำร้อน (ด่าน 8)\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+
+    // ---- the Hot Springs Valley and the Fire Gym (stage 8)
+    async r8_hiker() { await gymTrainer(SPRING_TRAINERS.hiker, 'r8_hiker',
+      'เดินป่ามาทั้งวัน ได้แช่น้ำร้อนแล้วหายเมื่อยเลย!\nมีแรงพอจะประลองสักตาแล้วล่ะ',
+      'ฮ่า ๆ เก่งจริง! ไปแช่น้ำร้อนให้หายเหนื่อยก่อนไหม',
+      'หมูป่าลาวาชอบนอนอุ่น ๆ ในพงหญ้าข้างบ่อน้ำร้อน ระวังเขี้ยวมันด้วย'); },
+    async r8_picker() { await gymTrainer(SPRING_TRAINERS.picker, 'r8_picker',
+      'หนูมาเก็บเห็ดหอมที่ขึ้นตามไอร้อนจ้ะ\nเจอคนเก่ง ๆ แบบนี้ ขอประลองหน่อยนะ',
+      'แพ้แล้ว... ขอไปเก็บเห็ดต่อดีกว่า',
+      'ไก่ฟ้าพญาลอหายากมาก ถ้าเห็นหางไฟวาบ ๆ ในพงหญ้าล่ะก็ เตรียมแคปซูลทองไว้เลย'); },
+    async gym4_cook() { await gymTrainer(GYM4.cook, 'gym4_cook',
+      'ไข่ต้มน้ำแร่ของลุงอร่อยที่สุดในหุบ!\nแต่ก่อนจะได้กิน ต้องผ่านลุงไปก่อนนะ',
+      'ฮ่า ๆ เก่งมาก! เอาไข่ต้มไปกินฟื้นแรงก่อนเจอหัวหน้ายิมเถอะ',
+      'ธาตุไฟแพ้ทางน้ำกับหิน ส่วนธาตุพืชกับน้ำแข็งแพ้ทางไฟนะ'); },
+    async gym4_ranger() { await gymTrainer(GYM4.ranger, 'gym4_ranger',
+      'หน้าที่ของหนูคือดูแลหุบนี้ และทดสอบผู้ท้าประลองด้วย!',
+      'เก่งจริง ๆ ค่ะ! หัวหน้ายิมรออยู่ด้านในแล้ว',
+      'หัวหน้ายิมใช้มอนสเตอร์ไฟหลายตัว มอนสเตอร์ธาตุน้ำจะช่วยได้มาก'); },
+    async gym4_leader() {
+      const g = GYM4.leader;
+      if (G.flags[g.flag]) { await say('เหรียญเพลิงเหมาะกับเธอที่สุด\nทางใต้ของหุบคือทุ่งทานตะวัน (ด่าน 9) ขอให้โชคดีนะ'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของเธอหมดแรงหมดแล้ว ไปดื่มน้ำพุที่จุดพักกลางหุบก่อนเถอะ'); return; }
+      await say('ยินดีต้อนรับสู่ยิมเพลิง! ฉันคือเปลวแดง หัวหน้ายิมแห่งนี้\nไฟใต้หุบนี้อุ่นมาเป็นพันปีแล้ว');
+      await say('ไฟให้ทั้งความอบอุ่นและพลังทำลาย\nมาดูกันว่าใจของเธอร้อนแรงพอหรือเปล่า!');
+      const result = await battle(g.team.map(([sp, lv]) => makeMon(sp, lv)), { name: g.name, sheet: 'chars/npc_gym4_leader' });
+      if (result !== 'win') return;
+      G.flags[g.flag] = true;
+      G.bag.potion_plus += 5; G.bag.capsule_gold += 4; G.gold += 2500;
+      await say('ยอดเยี่ยม {ชื่อ}! เปลวไฟในใจเธอลุกโชนกว่าของฉันอีก\nรับเหรียญเพลิงนี้ไป เป็นหลักฐานว่าเธอชนะยิมแห่งนี้');
+      await say('ได้รับเหรียญเพลิง ยาชั้นดี 5 ขวด แคปซูลทอง 4 ลูก และเหรียญทอง 2500 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 8 แล้ว\nทางใต้ของหุบคือด่าน 9 ทุ่งทานตะวัน');
+      save();
+    },
+    async gym4_books() { await say('ตำรายิมเพลิง\n"ธาตุไฟชนะพืช ผี และน้ำแข็ง แต่แพ้ทางน้ำกับหิน"'); },
+    async sign_t8_top() { await say('หุบธารน้ำร้อน\nทิศเหนือ : อ่าวดาวทะเล   ทิศใต้ : ทางออกจากหุบ'); },
+    async sign_t8_rest() { await say('จุดพักกลางหุบ\nบ่อน้ำร้อนทั้งสองข้างร้อนจัด ห้ามลงแช่! ใช้น้ำพุตรงนี้ฟื้นพลังแทนนะ'); },
+    async sign_t8_gym() { await say('ยิมเพลิง\nหัวหน้ายิม : เปลวแดง ผู้รักษาไฟแห่งหุบธารน้ำร้อน'); },
+    async tower_gate() {
+      if (!G.tower) G.tower = { best: 0 };
+      if (!G.flags.badge4) {
+        await say('หอคอยท้าทาย\n"เปิดให้เฉพาะผู้ที่มีเหรียญเพลิงจากยิมเพลิงเท่านั้น"');
+        return;
+      }
+      if (!G.flags.towerIntro) {
+        G.flags.towerIntro = true;
+        await say('ยินดีต้อนรับสู่หอคอยท้าทาย! ที่นี่มีชั้นไม่รู้จบ\nแต่ละชั้นมีผู้ท้าชิงรออยู่ ยิ่งสูงยิ่งแข็งแกร่ง');
+        await say('พลังชีวิตจะไม่ฟื้นระหว่างชั้น ยกเว้นชนะชั้นบอสทุก 5 ชั้น\nแพ้หรือพักเมื่อไหร่ ก็ได้รางวัลที่สะสมไว้ทุกอย่าง');
+      }
+      if (!G.party.some((m) => m.hp > 0)) { healParty(); }
+      const best = G.tower.best || 0;
+      const starts = [];
+      for (let s = 1; s <= best + 1; s += 5) starts.push(s);
+      const opts = starts.map((s) => ({ label: s === 1 ? 'เริ่มท้าทายจากชั้น 1' : 'เริ่มจากจุดเช็กพอยต์ชั้น ' + s }));
+      opts.push({ label: 'ออก' });
+      const i = await choose(opts, { x: 110, y: 40, w: 260, rowH: 26, cancellable: true, start: starts.length - 1,
+        title: 'หอคอยท้าทาย   ชั้นสูงสุดของคุณ : ' + best,
+        footer: 'ชั้นบอสทุก 5 ชั้น · ชั้นที่ 10, 20, 30... มีมอนสเตอร์ราศี' });
+      if (i < 0 || i >= starts.length) return;
+      await towerRun(starts[i]);
+    },
+    async sign_t8_tower() { await say('หอคอยท้าทาย\nชั้นไม่รู้จบ สำหรับผู้ที่ชนะยิมเพลิงแล้ว ยิ่งสูงรางวัลยิ่งมาก'); },
+    async sign_t8_end() { await say('ทางออกจากหุบ ไปทุ่งทานตะวัน (ด่าน 9)\nต้องมีเหรียญเพลิงจากยิมจึงจะผ่านได้'); },
+
+    // ---- the Sunflower Fields (stage 9)
+    async r9_farmer() { await gymTrainer(FIELD_TRAINERS.farmer, 'r9_farmer',
+      'ทานตะวันปีนี้บานสะพรั่งเต็มทุ่ง! มอนสเตอร์ของลุงก็โตเต็มที่เหมือนกัน\nมาลองฝีมือกันหน่อย',
+      'โอ้โห เก่งจริง! ลุงต้องกลับไปรดน้ำทานตะวันแล้วล่ะ',
+      'แมววิเชียรมาศชอบนอนอาบแดดในทุ่ง หายากมาก เจอเมื่อไหร่รีบจับนะ'); },
+    async r9_kid() { await gymTrainer(FIELD_TRAINERS.kid, 'r9_kid',
+      'หนูเลี้ยงผึ้งกับพ่อ ผึ้งของหนูบินเร็วกว่าลมอีกนะ!',
+      'แพ้แล้ว... ขอน้ำผึ้งปลอบใจหน่อย',
+      'หุ่นไล่กาหลอนชอบออกมาตอนกลางคืน ลองเดินในทุ่งตอนดึกดูสิพี่'); },
+    async rival6() {
+      if (G.flags.stage9) { await say('ทางใต้ของทุ่งคือยอดดอยน้ำค้างแข็ง (ด่าน 10)\nได้ยินว่ามีผู้พิทักษ์ฝีมือดีรออยู่ ระวังตัวด้วยนะ!'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของนายหมดแรงหมดแล้ว ไปดื่มน้ำพุในลานฟาร์มก่อนเถอะ'); return; }
+      await say('มาถึงทุ่งทานตะวันจนได้! ดอกทานตะวันหันหน้าหาดวงอาทิตย์\nส่วนฉันหันหน้าหานาย คู่แข่งตลอดกาลของฉัน!');
+      await say('ทีมฉันครบหกตัวแล้ว เต็มกำลังที่สุดที่เคยมีมา\nคราวนี้มาสู้กันให้สุดฝีมือเลย!');
+      const team = RIVAL_FIELD.map(([sp, lv]) => makeMon(sp === 'starter3' ? RIVAL_PICK[G.flags.starter] + '3' : sp, lv));
+      const result = await battle(team, { name: 'พายุ', img: 'chars/rival_large' });
+      if (result !== 'win') return;
+      G.flags.stage9 = true;
+      G.bag.capsule_gold += 6; G.bag.potion_plus += 6; G.gold += 3000;
+      await say('...ยังแพ้อยู่ดี แต่สนุกที่สุดตั้งแต่เคยสู้กันมาเลย\nขอบใจนะที่เป็นคู่แข่งของฉัน');
+      await say('ได้รับแคปซูลทอง 6 ลูก ยาชั้นดี 6 ขวด และเหรียญทอง 3000 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 9 แล้ว\nทางใต้ของทุ่งคือด่าน 10 ยอดดอยน้ำค้างแข็ง');
+      save();
+    },
+    async sign_t9_top() { await say('ทุ่งทานตะวัน\nทิศเหนือ : หุบธารน้ำร้อน   ทิศใต้ : ปลายทุ่ง'); },
+    async sign_t9_farm() { await say('ฟาร์มกังหันลม\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
+    async sign_t9_end() { await say('ปลายทุ่ง ทางไปด่าน 10 ยอดดอยน้ำค้างแข็ง\nคู่แข่งของคุณรออยู่ตรงนี้'); },
+
+    // ---- the Frost Peak (stage 10)
+    async r10_hiker() { await gymTrainer(PEAK_TRAINERS.hiker, 'r10_hiker',
+      'บรื๋อ... หนาวจนมือสั่น! แต่มอนสเตอร์ของลุงไม่กลัวหนาวเลยนะ\nมาอุ่นเครื่องกันหน่อย',
+      'โอ้ ร้อนแรงกว่าแดดเช้าบนดอยอีก! ลุงยอมแพ้',
+      'เช้า ๆ ทะเลหมอกสวยมาก ลองไปนั่งดูที่ศาลาริมผาสิ'); },
+    async r10_climber() { await gymTrainer(PEAK_TRAINERS.climber, 'r10_climber',
+      'พี่ปีนผามาทั้งคืนเพื่อมาเจอหมีควายน้ำค้างแข็งตัวนี้\nอยากรู้ไหมว่ามันแข็งแกร่งแค่ไหน?',
+      'แพ้แล้ว... เธอเก่งกว่าที่คิดเยอะเลย',
+      'หมีควายน้ำค้างแข็งหายากมาก ชอบซ่อนตัวในพงหญ้าทางใต้ของดอย'); },
+    async guardian10() {
+      if (G.flags.stage10) { await say('ทางลงเขาฝั่งใต้คือด่าน 11\nแต่หิมะยังปิดทางอยู่ รออีกหน่อยนะ'); return; }
+      if (!G.party.some((m) => m.hp > 0)) { await say('มอนสเตอร์ของเธอหมดแรงหมดแล้ว ไปดื่มน้ำพุที่จุดพักก่อนเถอะ'); return; }
+      await say('ฉันคือผู้พิทักษ์ยอดดอยน้ำค้างแข็ง\nเฝ้าทางลงเขานี้มาตลอดหลายฤดูหนาว');
+      await say('มีแต่ผู้ที่ใจแข็งแกร่งกว่าน้ำแข็งเท่านั้นที่ผ่านไปได้\nแสดงให้ฉันเห็นหน่อยสิ!');
+      const npc = npcs.find((n) => n.id === 'guardian10');
+      const team = GUARDIAN_PEAK.map(([sp, lv]) => makeMon(sp, lv));
+      const result = await battle(team, { name: 'ผู้พิทักษ์ยอดดอย', sheet: npc.sheet });
+      if (result !== 'win') return;
+      G.flags.stage10 = true;
+      G.bag.capsule_gold += 8; G.bag.potion_plus += 8; G.gold += 4000;
+      await say('ใจของเธออบอุ่นจนหิมะยังละลาย... ยอมรับเลย');
+      await say('ได้รับแคปซูลทอง 8 ลูก ยาชั้นดี 8 ขวด และเหรียญทอง 4000 ทอง!');
+      await say('ยินดีด้วย! คุณผ่านด่าน 10 แล้ว\nทางลงเขาฝั่งใต้คือด่าน 11 (จะเปิดในเวอร์ชันถัดไป)');
+      save();
+    },
+    async sign_t10_top() { await say('ยอดดอยน้ำค้างแข็ง\nทิศเหนือ : ทุ่งทานตะวัน   ทิศใต้ : ทางลงเขา'); },
+    async sign_t10_rest() { await say('จุดพักกลางดอย\nน้ำพุใช้ฟื้นพลังได้ และมีพ่อค้าเร่แวะมาขายของ'); },
+    async sign_t10_end() { await say('ทางลงเขา ไปด่าน 11\nผู้พิทักษ์ยอดดอยเฝ้าอยู่ตรงนี้'); },
+    async t10_crate_a() {
+      if (G.flags.t10a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t10a = true; G.bag.capsule_gold += 5; G.bag.potion_plus += 4;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 5 ลูก และยาชั้นดี 4 ขวด!'); save();
+    },
+    async t10_crate_b() {
+      if (G.flags.t10b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t10b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 2500;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 2500 ทอง!'); save();
+    },
+    async t9_crate_a() {
+      if (G.flags.t9a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t9a = true; G.bag.capsule_gold += 5; G.bag.potion_plus += 3;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 5 ลูก และยาชั้นดี 3 ขวด!'); save();
+    },
+    async t9_crate_b() {
+      if (G.flags.t9b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t9b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 2000;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 2000 ทอง!'); save();
+    },
+    async t8_crate_a() {
+      if (G.flags.t8a) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t8a = true; G.bag.capsule_gold += 4; G.bag.potion_plus += 3;
+      await say('เปิดลังไม้ดู...\nพบแคปซูลทอง 4 ลูก และยาชั้นดี 3 ขวด!'); save();
+    },
+    async t8_crate_b() {
+      if (G.flags.t8b) { await say('ลังไม้ว่างเปล่า'); return; }
+      G.flags.t8b = true; G.bag.stone_rock += 1; G.bag.stone_water += 1; G.gold += 1500;
+      await say('เปิดลังไม้ดู...\nพบหินวิวัฒน์ศิลา หินวิวัฒน์วารี อย่างละก้อน และเหรียญทอง 1500 ทอง!'); save();
+    },
     async t7_crate_a() {
       if (G.flags.t7a) { await say('ลังไม้ว่างเปล่า'); return; }
       G.flags.t7a = true; G.bag.capsule_gold += 4; G.bag.potion_plus += 2;
@@ -1287,7 +1771,7 @@
 
   // ---- the storage box: monsters caught while the team was full wait here (G.lab).
   // Open at the research lab's computer or the healing machine of any healing centre.
-  const monOption = (m) => ({ label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level,
+  const monOption = (m) => ({ label: (m.shiny ? '✦' : '') + nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level,
     badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] });
   // Pick one monster from a list, six per page. Returns its index, or -1 when backed out.
   async function pickFromList(list, title) {
@@ -1361,7 +1845,7 @@
   }
 
   // ------------------------------------------------------------ online: account, cloud save, leaderboard
-  const STAGE_NAMES = ['ยังไม่ผ่านด่าน', 'ผ่านด่าน 1', 'ผ่านด่าน 2', 'ผ่านด่าน 3', 'ผ่านด่าน 4', 'ผ่านด่าน 5'];
+  const STAGE_NAMES = ['ยังไม่ผ่านด่าน'].concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => 'ผ่านด่าน ' + n));
   const whenText = (iso) => { try { return new Date(iso).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return String(iso); } };
   // run a network call with a "connecting" line on screen; returns null after showing the error
   async function online(fn, waitText) {
@@ -1373,13 +1857,14 @@
 
   async function leaderboardScreen(start) {
     let by = start || 'progress';
-    const NEXT = { progress: 'caught', caught: 'pvp', pvp: 'progress' };
-    const TITLE = { progress: 'ความคืบหน้า', caught: 'สะสมมอนสเตอร์', pvp: 'นักสู้ออนไลน์' };
+    const NEXT = { progress: 'caught', caught: 'pvp', pvp: 'tower', tower: 'progress' };
+    const TITLE = { progress: 'ความคืบหน้า', caught: 'สะสมมอนสเตอร์', pvp: 'นักสู้ออนไลน์', tower: 'หอคอยท้าทาย' };
     for (;;) {
       const data = await online(() => ONLINE.leaderboard(by));
       if (!data) return;
       const rows = data.rows.slice(0, 10);
       const rightOf = (r) => by === 'pvp' ? 'คะแนน ' + r.rating + ' · ชนะ ' + r.wins + ' แพ้ ' + r.losses
+        : by === 'tower' ? 'ชั้นสูงสุด ' + (r.tower || 0)
         : by === 'caught' ? 'จับได้ ' + r.caught + ' ชนิด' : STAGE_NAMES[r.stage] + ' · จับ ' + r.caught;
       const opts = rows.map((r) => ({ label: r.rank + '.  ' + r.username, right: rightOf(r) }));
       if (!rows.length) opts.push({ label: 'ยังไม่มีใครอยู่ในตาราง', disabled: true });
@@ -1597,11 +2082,232 @@
 
   // ---- trading monsters online, with a code: put one up (it waits on the server), a friend
   // enters the code and gives one back, then the first player collects it.
+  // ---- shiny monsters: the same picture with its colours turned around the colour wheel
+  const shinyTest = new URLSearchParams(location.search).get('shiny') === '1';
+  function maybeShiny(m) { if (shinyTest || Math.random() < SHINY_CHANCE) m.shiny = true; return m; }
+  const shinyCache = new Map();
+  function shinyImg(name) {
+    if (shinyCache.has(name)) return shinyCache.get(name);
+    const src = IMG[name], w = src.width, h = src.height;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    const data = g.getImageData(0, 0, w, h), px = data.data;
+    for (let i = 0; i < px.length; i += 4) {
+      if (!px[i + 3]) continue;
+      const r = px[i] / 255, gg = px[i + 1] / 255, bb = px[i + 2] / 255;
+      const mx = Math.max(r, gg, bb), mn = Math.min(r, gg, bb), l = (mx + mn) / 2, d = mx - mn;
+      if (d < 0.06) continue;                                   // greys, black outlines and whites stay
+      let hh = mx === r ? ((gg - bb) / d) % 6 : mx === gg ? (bb - r) / d + 2 : (r - gg) / d + 4;
+      hh = (hh * 60 + 360 + 150) % 360;                       // turn the hue by 150 degrees
+      const s = Math.min(1, d / (1 - Math.abs(2 * l - 1)) * 1.1);
+      const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m0 = l - c / 2;
+      const [r1, g1, b1] = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+      px[i] = (r1 + m0) * 255; px[i + 1] = (g1 + m0) * 255; px[i + 2] = (b1 + m0) * 255;
+    }
+    g.putImageData(data, 0, 0);
+    cv.__static = true;
+    shinyCache.set(name, cv);
+    return cv;
+  }
+  function silhouette(name) {
+    const key = name + '|sil';
+    if (shinyCache.has(key)) return shinyCache.get(key);
+    const src = IMG[name], cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height;
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2b2420'; g.fillRect(0, 0, cv.width, cv.height);
+    cv.__static = true;
+    shinyCache.set(key, cv);
+    return cv;
+  }
+  function giveRewards(list) { for (const [id, n] of list) { if (id === 'gold') G.gold += n; else G.bag[id] = (G.bag[id] || 0) + n; } }
+
+  // ---- the monster book (สมุดมอนสเตอร์)
+  const DEX_LIST = Object.keys(SPECIES);
+  async function claimDex() {
+    let got = G.flags.dexClaimed || 0;
+    while (got < DEX_REWARDS.length && G.caught.length >= DEX_REWARDS[got][0]) {
+      const [n, list, label] = DEX_REWARDS[got];
+      giveRewards(list); got++; G.flags.dexClaimed = got;
+      AUDIO.sfx('fanfare');
+      await say('สมุดมอนสเตอร์ : จับได้ครบ ' + n + ' ชนิดแล้ว!\nได้รับรางวัล ' + label);
+      save();
+    }
+  }
+  async function dexScreen() {
+    await claimDex();
+    const PER = 12, pages = Math.ceil(DEX_LIST.length / PER);
+    let page = 0, at = 0;
+    for (;;) {
+      const ids = DEX_LIST.slice(page * PER, page * PER + PER);
+      const opts = ids.map((sp, i) => {
+        const no = '#' + String(page * PER + i + 1).padStart(3, '0');
+        const caught = G.caught.includes(sp), seen = caught || G.seen.includes(sp);
+        return { label: seen ? no + ' ' + SPECIES[sp].name : no + ' ???', icon: 'monsters/' + SPECIES[sp].img,
+                 silhouette: !seen, faded: seen && !caught, caughtMark: caught };
+      });
+      while (opts.length < PER) opts.push({ label: '', disabled: true });
+      opts.push({ label: '◀ ก่อนหน้า', disabled: page === 0 }, { label: 'ถัดไป ▶', disabled: page >= pages - 1 },
+                { label: 'ปิด' }, { label: (page + 1) + '/' + pages, disabled: true });
+      const next = DEX_REWARDS[G.flags.dexClaimed || 0];
+      const i = await choose(opts, {
+        x: 8, y: 4, w: 464, cols: 4, rowH: 56, cancellable: true, start: at, kind: 'dex',
+        title: 'สมุดมอนสเตอร์    พบแล้ว ' + G.seen.length + '  ·  จับได้ ' + G.caught.length + ' / ' + DEX_LIST.length,
+        footer: next ? 'รางวัลถัดไป : จับครบ ' + next[0] + ' ชนิด รับ' + next[2] : 'รับรางวัลสมุดมอนสเตอร์ครบทุกขั้นแล้ว!' });
+      if (i < 0 || i === PER + 2) return;
+      at = i;
+      if (i === PER) { page--; at = PER; continue; }
+      if (i === PER + 1) { page++; at = PER + 1; continue; }
+      const sp = ids[i], s = SPECIES[sp];
+      if (!G.seen.includes(sp)) { await say('ยังไม่เคยพบมอนสเตอร์ตัวนี้\nออกสำรวจพงหญ้าในด่านต่าง ๆ แล้วตามหาดูนะ'); continue; }
+      const evo = s.evolve ? '\nวิวัฒนาการเป็น ' + SPECIES[s.evolve.to].name + ' ที่ Lv.' + s.evolve.level + (s.evolve.item ? ' + ' + ITEMS[s.evolve.item].name : '') : '';
+      await say(s.name + '  ธาตุ' + TYPES[s.type].name + '  ' + rarityOf(sp).name + ' ' + rarityOf(sp).stars
+        + (G.caught.includes(sp) ? '  (จับได้แล้ว)' : '  (เคยพบ ยังไม่ได้จับ)') + evo);
+    }
+  }
+
+  // ---- daily missions (ภารกิจรายวัน)
+  const toasts = [];
+  function dailyEnsure() {
+    const day = new Date().toLocaleDateString('sv');
+    if (G.daily && G.daily.day === day) return G.daily;
+    let seed = 0;
+    for (const ch of day) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
+    const rnd = () => { seed = (seed * 16807 + 11) % 2147483647; return seed / 2147483647; };
+    const kinds = DAILY.kinds.slice();
+    const missions = [];
+    for (let k = 0; k < 3; k++) {
+      const d = kinds.splice(Math.floor(rnd() * kinds.length), 1)[0];
+      const type = DAILY.types[Math.floor(rnd() * DAILY.types.length)];
+      const reward = DAILY.rewards[Math.floor(rnd() * DAILY.rewards.length)];
+      missions.push({ kind: d.kind, type: d.text.includes('{T}') ? type : null, need: d.need, prog: 0,
+                      text: d.text.replace('{T}', TYPES[type].name), reward, done: false, claimed: false });
+    }
+    G.daily = { day, missions, bonus: false };
+    return G.daily;
+  }
+  function dailyTick(kind, type) {
+    if (!G) return;
+    const d = dailyEnsure();
+    for (const m of d.missions) {
+      if (m.done || m.kind !== kind || (m.type && m.type !== type)) continue;
+      m.prog++;
+      if (m.prog >= m.need) { m.done = true; toasts.push('ภารกิจรายวันสำเร็จ : ' + m.text); AUDIO.sfx('levelup'); }
+    }
+  }
+  const dailyReady = () => { if (!G) return false; const d = dailyEnsure();
+    return d.missions.some((m) => m.done && !m.claimed) || (!d.bonus && d.missions.every((m) => m.claimed)); };
+  async function dailyScreen() {
+    let at = 0;
+    for (;;) {
+      const d = dailyEnsure();
+      const opts = d.missions.map((m) => ({ label: m.text,
+        right: m.claimed ? 'รับแล้ว ✓' : m.done ? 'รับรางวัล!' : Math.min(m.prog, m.need) + '/' + m.need,
+        sub: 'รางวัล : ' + m.reward[2], disabled: m.claimed || !m.done }));
+      const allDone = d.missions.every((m) => m.claimed);
+      opts.push({ label: 'โบนัสทำครบ 3 ภารกิจ', right: d.bonus ? 'รับแล้ว ✓' : allDone ? 'รับรางวัล!' : '',
+                  sub: 'รางวัล : ' + DAILY.bonusText, disabled: d.bonus || !allDone });
+      opts.push({ label: 'กลับ' });
+      const i = await choose(opts, { x: 40, y: 20, w: 400, rowH: 38, cancellable: true, start: at,
+        title: 'ภารกิจรายวัน', footer: 'ภารกิจใหม่ทุกเที่ยงคืน' });
+      if (i < 0 || i === opts.length - 1) return;
+      at = i;
+      if (i < 3) {
+        const m = d.missions[i];
+        giveRewards([m.reward]); m.claimed = true; AUDIO.sfx('confirm');
+        await say('ภารกิจ "' + m.text + '" สำเร็จ!\nได้รับ' + m.reward[2]);
+      } else {
+        giveRewards(DAILY.bonus); d.bonus = true; AUDIO.sfx('fanfare');
+        await say('ทำภารกิจรายวันครบทั้ง 3 อย่าง!\nได้รับโบนัส ' + DAILY.bonusText);
+      }
+      save();
+    }
+  }
+
+  // ---- outfits: the hero's clothes. Each is kept for good once given; "outfit" is the one worn.
+  const OUTFITS = [{ id: null, name: 'ชุดปกติ', sheet: 'chars/hero' },
+                   { id: 'xmas', name: 'ชุดคริสต์มาส', sheet: 'chars/hero_xmas', flag: 'outfit_xmas' }];
+  const heroSheet = () => { const o = G && OUTFITS.find((x) => x.id && x.id === G.outfit && G.flags[x.flag]); return o ? o.sheet : 'chars/hero'; };
+  const ownedOutfits = () => OUTFITS.filter((o) => !o.flag || (G && G.flags[o.flag]));
+  async function wardrobe() {
+    const list = ownedOutfits();
+    const i = await choose(list.map((o) => ({ label: o.name, right: (G.outfit || null) === o.id ? 'ใส่อยู่' : '' })),
+      { x: 150, y: 90, w: 180, rowH: 26, cancellable: true, title: 'เปลี่ยนชุด',
+        onMove: (k) => { ui.portrait = null; void k; } });
+    if (i < 0) return;
+    G.outfit = list[i].id; save();
+    AUDIO.sfx('confirm');
+    await say('เปลี่ยนเป็น' + list[i].name + 'แล้ว!');
+  }
+
+  // ---- the Challenge Tower (หอคอยท้าทาย)
+  function towerTeam(f) {
+    const pool = Object.keys(SPECIES).filter((sp) => !SPECIES[sp].evolve && !['legend', 'zodiac'].includes(SPECIES[sp].rarity));
+    const boss = f % 5 === 0, lv = TOWER.level(f) + (boss ? 2 : 0);
+    const n = Math.min(6, TOWER.size(f) + (boss ? 1 : 0));
+    const team = [];
+    for (let i = 0; i < n; i++) team.push(makeMon(pool[rand(pool.length)], lv));
+    if (f % 10 === 0) team[team.length - 1] = makeMon(ZODIAC[rand(ZODIAC.length)], lv + 1);   // every 10th: a zodiac spirit
+    return team;
+  }
+  async function towerRun(start) {
+    healParty();
+    let f = start;
+    for (;;) {
+      const boss = f % 5 === 0;
+      AUDIO.sfx(boss ? 'rare' : 'confirm');
+      await say((boss ? '★ ชั้น ' + f + ' : ชั้นบอส! ★' : 'ชั้น ' + f) + '\nคู่ต่อสู้ใช้มอนสเตอร์ ' + Math.min(6, TOWER.size(f) + (boss ? 1 : 0)) + ' ตัว Lv.' + (TOWER.level(f) + (boss ? 2 : 0)));
+      const trainer = boss ? { name: 'ผู้คุมหอคอย', sheet: TOWER.bossSheets[rand(TOWER.bossSheets.length)] }
+                           : { name: TOWER.titles[rand(TOWER.titles.length)], sheet: TOWER.sheets[rand(TOWER.sheets.length)] };
+      const result = await battle(towerTeam(f), trainer, { tower: true });
+      if (result !== 'win') {
+        healParty();
+        await say('พ่ายแพ้ที่ชั้น ' + f + '...\nผู้ดูแลหอคอยช่วยฟื้นพลังให้มอนสเตอร์ทุกตัวแล้ว');
+        break;
+      }
+      const first = f > (G.tower.best || 0);
+      G.tower.best = Math.max(G.tower.best || 0, f);
+      const gold = TOWER.gold(f); G.gold += gold;
+      await say('ผ่านชั้น ' + f + ' แล้ว! ได้รับเหรียญทองพิเศษ ' + gold + ' ทอง');
+      if (boss) {
+        healParty();
+        if (first) {
+          giveRewards(TOWER.boss5); let text = TOWER.boss5Text;
+          if (f % 10 === 0) { giveRewards(TOWER.boss10); text += '\nและ' + TOWER.boss10Text; }
+          AUDIO.sfx('fanfare');
+          await say('รางวัลพิชิตชั้นบอสครั้งแรก : ' + text);
+        }
+        await say('มอนสเตอร์ทุกตัวฟื้นพลังเต็มแล้ว');
+      }
+      save();
+      const alive = G.party.filter((m) => m.hp > 0).length;
+      const k = await choose(['ขึ้นชั้นต่อไป (ชั้น ' + (f + 1) + ')', 'พักก่อน ออกจากหอคอย'], {
+        x: 120, y: 90, w: 240, rowH: 26, title: 'ชั้น ' + f + ' ผ่านแล้ว',
+        footer: 'มอนสเตอร์ที่ยังสู้ได้ ' + alive + '/' + G.party.length + '   ชั้นบอสถัดไป : ' + (Math.floor(f / 5) * 5 + 5) });
+      if (k !== 0) { healParty(); await say('ออกจากหอคอย ผู้ดูแลช่วยฟื้นพลังให้มอนสเตอร์ทุกตัวแล้ว'); break; }
+      f++;
+    }
+    save();
+  }
+
+  async function graphicsMenu() {
+    const i = await choose([{ label: 'พิกเซล', sub: 'ภาพพิกเซลคมแบบเกมย้อนยุค (ค่าเดิม)' },
+                            { label: 'HD ลื่นตา', sub: 'ลบขั้นบันไดของพิกเซล ขอบภาพเนียนขึ้น' }],
+      { x: 110, y: 70, w: 260, rowH: 38, cancellable: true, start: HD ? 1 : 0, title: 'รูปแบบภาพ' });
+    if (i < 0 || (i === 1) === HD) return;
+    HD = i === 1;
+    try { localStorage.setItem('pm_gfx', HD ? 'hd' : 'pixel'); } catch (e) { /* not kept on this device */ }
+    for (const k of Object.keys(groundCache)) delete groundCache[k];
+    resize(); setMap(MAP.id);
+    AUDIO.sfx('confirm');
+    await say('เปลี่ยนรูปแบบภาพเป็น ' + (HD ? 'HD ลื่นตา' : 'พิกเซล') + ' แล้ว');
+  }
+
   const monText = (m) => m.nick ? m.nick + ' (' + SPECIES[m.sp].name + ')' : SPECIES[m.sp].name;
   // only monsters this version of the game knows can arrive
   const knownMon = (m) => !!(m && SPECIES[m.sp] && Array.isArray(m.moves) && m.moves.every((id) => MOVES[id]));
   function receiveMon(m) {
     const mon = { sp: m.sp, level: m.level, exp: m.exp, hp: 0, moves: m.moves.slice() };
+    if (m.shiny) mon.shiny = true;
     if (m.nick) mon.nick = m.nick;
     mon.hp = stats(mon).hp;
     noteCaught(mon.sp);
@@ -1714,6 +2420,7 @@
     const foes = t.team.filter(knownMon).map((m) => {
       const mon = { sp: m.sp, level: m.level, exp: m.exp, hp: 0, moves: m.moves.slice() };
       if (m.nick) mon.nick = m.nick;
+      if (m.shiny) mon.shiny = true;
       mon.hp = stats(mon).hp;
       return mon;
     });
@@ -1948,13 +2655,16 @@
     { done: () => !!G.flags.stage5, where: 'ruins', text: 'ลงใต้ไปซากเมืองโบราณ แล้วชนะพายุที่ประตูเมืองเก่า' },
     { done: () => !!G.flags.badge3, where: 'doi', text: 'ขึ้นดอยหมอกเย็น แล้วท้ายิมอัสนี ชนะหัวหน้ายิมเพื่อรับเหรียญอัสนี' },
     { done: () => !!G.flags.stage7, where: 'bay', text: 'ลงจากดอยไปอ่าวดาวทะเล แล้วชนะพายุที่ปลายหาด' },
+    { done: () => !!G.flags.badge4, where: 'spring', text: 'ไปหุบธารน้ำร้อนทางใต้ของอ่าว แล้วท้ายิมเพลิง ชนะหัวหน้ายิมเพื่อรับเหรียญเพลิง' },
+    { done: () => !!G.flags.stage9, where: 'field', text: 'ไปทุ่งทานตะวันทางใต้ของหุบ แล้วชนะพายุที่ปลายทุ่ง' },
+    { done: () => !!G.flags.stage10, where: 'peak', text: 'ขึ้นยอดดอยน้ำค้างแข็งทางใต้ของทุ่ง แล้วชนะผู้พิทักษ์ยอดดอย' },
   ];
   // how to get from this map to the goal's map (the stages run north to south)
-  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay'];
+  const MAP_ORDER = ['village', 'route1', 'route2', 'town', 'ruins', 'doi', 'bay', 'spring', 'field', 'peak'];
   function questNow() {
     if (!G) return null;
     const q = QUEST.find((x) => !x.done());
-    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 8 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
+    if (!q) return { text: 'ผ่านทุกด่านแล้ว! ด่าน 11 จะมาในเวอร์ชันถัดไป · ลองจับมอนสเตอร์ให้ครบ หรือต่อสู้ออนไลน์', hint: '' };
     const here = MAP_ORDER.indexOf(MAP.indoor ? (ROOMS[MAP.id] && ROOMS[MAP.id].from) || 'village' : MAP.id);
     const there = MAP_ORDER.indexOf(q.where);
     const hint = MAP.indoor ? 'ออกจากอาคารก่อน' : here < 0 || there < 0 || here === there ? '' : here < there ? 'ไปทางใต้' : 'ย้อนขึ้นเหนือ';
@@ -1967,18 +2677,26 @@
     for (;;) {
       const opts = G.party.map((m) => ({
         label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level, badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] }));
-      opts.push({ label: 'เมนูอื่น ๆ', sub: 'ตารางแพ้ธาตุ · ออนไลน์ / อันดับ · คำขอพัฒนาเกม · เปลี่ยนชื่อ' });
+      opts.push({ label: 'เมนูอื่น ๆ' + (dailyReady() ? '  ✦' : ''), sub: 'สมุดมอนสเตอร์ · ภารกิจรายวัน · ตารางแพ้ธาตุ · ออนไลน์ / อันดับ' });
       const i = await choose(opts, {
         x: 50, y: 24, w: 380, rowH: 30, cancellable: true, start: at,
         title: (G.party.length ? 'ทีมของ' + (G.name || DEFAULT_NAME) : 'ยังไม่มีมอนสเตอร์ในทีม') + '   ' + trLine(),
         footer: 'ทอง ' + G.gold + '   แคปซูล ' + itemCount('ball') + '   ยา ' + itemCount('heal')
-          + '   จับได้ ' + goalCaught().length + '/6   เหรียญตรา ' + ((G.flags.badge1 ? 1 : 0) + (G.flags.badge2 ? 1 : 0) + (G.flags.badge3 ? 1 : 0)) });
+          + '   จับได้ ' + goalCaught().length + '/6   เหรียญตรา ' + ((G.flags.badge1 ? 1 : 0) + (G.flags.badge2 ? 1 : 0) + (G.flags.badge3 ? 1 : 0) + (G.flags.badge4 ? 1 : 0)) });
       if (i < 0) break;
       at = i;
       if (i === G.party.length) {          // more: the type table, online, renaming
-        const k = await choose(['ดูตารางแพ้ธาตุ', ONLINE.loggedIn ? 'ออนไลน์ / อันดับ (' + ONLINE.username + ')' : 'ออนไลน์ / อันดับ',
-          'เปลี่ยนชื่อตัวละคร', G.flags.hideGoal ? 'แสดงเป้าหมายบนจอ' : 'ซ่อนเป้าหมายบนจอ', 'คำขอพัฒนาเกม', 'กลับ'],
-          { x: 130, y: 80, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
+        const k0 = await choose(['สมุดมอนสเตอร์  (' + G.caught.length + '/' + DEX_LIST.length + ')',
+          'ภารกิจรายวัน' + (dailyReady() ? '  (มีรางวัล!)' : ''),
+          { label: 'เปลี่ยนชุด', disabled: ownedOutfits().length < 2 }, 'ดูตารางแพ้ธาตุ',
+          ONLINE.loggedIn ? 'ออนไลน์ / อันดับ (' + ONLINE.username + ')' : 'ออนไลน์ / อันดับ',
+          'เปลี่ยนชื่อตัวละคร', G.flags.hideGoal ? 'แสดงเป้าหมายบนจอ' : 'ซ่อนเป้าหมายบนจอ', 'คำขอพัฒนาเกม',
+          'รูปแบบภาพ : ' + (HD ? 'HD ลื่นตา' : 'พิกเซล'), 'กลับ'],
+          { x: 130, y: 22, w: 220, rowH: 26, cancellable: true, title: 'เมนูอื่น ๆ' });
+        if (k0 === 0) { await dexScreen(); continue; }
+        if (k0 === 1) { await dailyScreen(); continue; }
+        if (k0 === 2) { await wardrobe(); continue; }
+        const k = k0 - 3;
         if (k === 0) { ui.chart = true; await anyKey(); ui.chart = false; }
         else if (k === 1) await onlineMenu(false);
         else if (k === 2 && (await askHeroName(false))) await say('เปลี่ยนชื่อเป็น {ชื่อ} แล้ว');
@@ -1988,6 +2706,7 @@
           await say(G.flags.hideGoal ? 'ซ่อนเป้าหมายแล้ว' : 'เป้าหมายตอนนี้ : ' + (q ? q.text : ''));
         }
         else if (k === 4) await ideasMenu();
+        else if (k === 5) await graphicsMenu();
         continue;
       }
       const m = G.party[i];
@@ -2012,11 +2731,12 @@
 
   function pickWild(area) {
     const e = ENCOUNTERS[area];
-    const table = e.table.map(([s, w]) => [s, w * rarityOf(s).enc]);
+    const ghostBoost = isNight() ? 2 : 1;          // ghosts turn up twice as often at night
+    const table = e.table.map(([s, w]) => [s, w * rarityOf(s).enc * (SPECIES[s].type === 'ghost' ? ghostBoost : 1)]);
     let roll = Math.random() * table.reduce((n, x) => n + x[1], 0);
     let sp = table[0][0];
     for (const [s, w] of table) { if (roll < w) { sp = s; break; } roll -= w; }
-    return makeMon(sp, e.levels[0] + rand(e.levels[1] - e.levels[0] + 1));
+    return maybeShiny(makeMon(sp, e.levels[0] + rand(e.levels[1] - e.levels[0] + 1)));
   }
   async function wildEncounter(area) {
     // stage 1 only: the legendary monster comes down once, early on
@@ -2026,12 +2746,17 @@
     }
     if (Math.random() < ZODIAC_CHANCE) {
       const e = ENCOUNTERS[area];
-      await battle([makeMon(ZODIAC[rand(ZODIAC.length)], e.levels[1] + ZODIAC_LEVEL_UP)], null, { zodiac: true });
+      await battle([maybeShiny(makeMon(ZODIAC[rand(ZODIAC.length)], e.levels[1] + ZODIAC_LEVEL_UP))], null, { zodiac: true });
+      return;
+    }
+    if (XM.on && Math.random() < CHRISTMAS.iceChance) {
+      const e = ENCOUNTERS[area], lv = e.levels[0] + rand(e.levels[1] - e.levels[0] + 1);
+      await battle([maybeShiny(makeMon(lv >= 30 ? 'fawn2' : 'fawn', lv))], null);
       return;
     }
     if (LK.on && Math.random() < LOY_KRATHONG.ghostChance) {
       const e = ENCOUNTERS[area], lv = e.levels[0] + rand(e.levels[1] - e.levels[0] + 1);
-      const foe = makeMon(lv >= 20 ? 'krathong2' : 'krathong', lv);
+      const foe = maybeShiny(makeMon(lv >= 20 ? 'krathong2' : 'krathong', lv));
       const result = await battle([foe], null);
       if ((result === 'win' || result === 'caught') && LK.f('kit') && !LK.f('done')) {
         const n = Math.min(LOY_KRATHONG.ghosts, (LK.f('ghost') || 0) + 1);
@@ -2099,6 +2824,11 @@
       await say('เลเวลของมันคือ ∞ ... พลังที่ไม่มีที่สิ้นสุด');
     } else {
       await tween(300, (t) => { bt.spr.foe.dx = 220 * (1 - t); });
+      if (bt.foe.shiny) {
+        AUDIO.sfx('rare');
+        for (let i = 0; i < 2; i++) { await tween(90, (t) => { ui.flash = 0.5 * t; }); await tween(90, (t) => { ui.flash = 0.5 * (1 - t); }); }
+        await say('✦ ประกายวิบวับ! ' + nm(bt.foe) + 'ตัวนี้มีสีพิเศษ ✦\nหายากมาก (1 ใน ' + Math.round(1 / SHINY_CHANCE) + ') จับไว้ให้ได้!');
+      }
       const tier = SPECIES[bt.foe.sp].rarity;
       if (tier === 'zodiac') {
         AUDIO.sfx('rare');
@@ -2109,8 +2839,9 @@
         if (tier === 'rare') AUDIO.sfx('rare');
         await say((tier === 'rare' ? '✦ มอนสเตอร์หายาก! ' : '') + nm(bt.foe) + 'ป่าปรากฏตัว!');
       }
-      noteSeen();
+      noteSeen(bt.foe.sp);
     }
+    if (trainer) noteSeen(bt.foe.sp);
     tween(260, (t) => { bt.spr.me.dx = -220 * (1 - t); });
     await say('{ชื่อ} : ลุยเลย ' + nm(bt.me) + '!');
 
@@ -2152,6 +2883,7 @@
       const other = side === 'me' ? 'foe' : 'me';
       const att = bt[side], def = bt[other], mv = MOVES[mvId];
       startCooldown(att, mvId);
+      if (side === 'me' && !opts.pvp) dailyTick('move', mv.type);
       await say((side === 'me' ? nm(att) : foeName()) + 'ใช้ท่า' + mv.name + '!');
       const dir = side === 'me' ? 1 : -1, s = bt.spr[side], hit = bt.spr[other];
       await tween(110, (t) => { s.dx = dir * 20 * t; s.dy = -dir * 9 * t; });
@@ -2261,6 +2993,7 @@
       bt.evo.showNew = true; bt.fx = null;
       noteCaught(m.sp);
       await tween(420, (t) => { ui.flash = 1 - t; });
+      await claimDex();
       AUDIO.sfx('fanfare');
       await say('ยินดีด้วย! ' + oldName + 'วิวัฒนาการเป็น' + SPECIES[m.sp].name + 'แล้ว!');
       // moves of the new form learned at a level already passed (it evolves late, at Lv.20 / 30)
@@ -2285,13 +3018,14 @@
     // After the foe falls. Returns true when the battle is won.
     async function afterFoeFaint() {
       await faint('foe');
+      if (!opts.pvp) dailyTick('type', SPECIES[bt.foe.sp].type);
       // during the Loy Krathong festival, beating a wild ghost krathong gives double experience
       const lkBonus = LK.on && !trainer && !opts.pvp && /^krathong/.test(bt.foe.sp);
       if (lkBonus) { AUDIO.sfx('levelup'); await say('เทศกาลลอยกระทง : ปราบกระทงผี ได้รับค่าประสบการณ์ x2!'); }
       if (!opts.pvp) await shareExp(bt.foe, lkBonus ? 2 : 1);
       const next = bt.foes.find((m) => m.hp > 0);
       if (!next) return true;
-      bt.foe = next; bt.hp.foe = next.hp;
+      bt.foe = next; bt.hp.foe = next.hp; noteSeen(next.sp);
       bt.spr.foe = { dx: 220, dy: 0, alpha: 1, blink: false };
       tween(260, (t) => { bt.spr.foe.dx = 220 * (1 - t); });
       await say(trainer.name + 'ส่ง' + nm(next) + 'ออกมา!');
@@ -2469,6 +3203,7 @@
           await say('จับ' + nm(bt.foe) + 'ได้แล้ว!');
           noteCaught(bt.foe.sp);
           await shareExp(bt.foe);            // catching counts as a win for experience
+          dailyTick('catch');
           if (await yesNo('จะตั้งชื่อเล่นให้' + nm(bt.foe) + 'ไหม?')) await askNick(bt.foe);
           if (G.party.length < PARTY_MAX) G.party.push(bt.foe);
           else {
@@ -2476,6 +3211,7 @@
             await say('ทีมเต็มแล้ว ' + nm(bt.foe) + 'ถูกส่งไปที่กล่องฝากมอนสเตอร์\n(เปิดกล่องได้ที่คอมพิวเตอร์ศูนย์วิจัย หรือเครื่องในศูนย์รักษา)');
           }
           result = 'caught';
+          await claimDex();
         } else {
           bt.capsule = null;
           await tween(200, (t) => { bt.spr.foe.alpha = t; });
@@ -2521,22 +3257,23 @@
       for (const m of bt.evolving) await evolve(m);
     }
     if (result === 'lose' && opts.pvp) await say('แพ้' + trainer.name + '... ไว้ฝึกแล้วกลับมาแก้มือใหม่!');
-    if (result === 'lose' && !opts.pvp) await say('ไม่มีมอนสเตอร์ที่สู้ไหวแล้ว...\nคุณรีบพามอนสเตอร์กลับไปที่ศูนย์รักษา');
+    if (result === 'lose' && !opts.pvp && !opts.tower) await say('ไม่มีมอนสเตอร์ที่สู้ไหวแล้ว...\nคุณรีบพามอนสเตอร์กลับไปที่ศูนย์รักษา');
     await fadeTo(1, 240);
     bt = null; mode = 'world';
     mapMusic();
-    if (result === 'lose' && !opts.pvp) {
+    if (result === 'lose' && !opts.pvp && !opts.tower) {
       healParty();
       const spot = G.healSpot || HEAL_SPOT;
       setMap(spot.map);
       placePlayer(spot);
     }
+    if (result === 'win' && !trainer && !opts.pvp) dailyTick('wild');
     save();
     await fadeTo(0, 240);
-    if (result === 'lose' && !opts.pvp) await say('พยาบาลช่วยฟื้นพลังให้มอนสเตอร์ทุกตัวแล้ว');
+    if (result === 'lose' && !opts.pvp && !opts.tower) await say('พยาบาลช่วยฟื้นพลังให้มอนสเตอร์ทุกตัวแล้ว');
     return result;
   }
-  function noteSeen() { /* reserved for a monster journal */ }
+  function noteSeen(sp) { if (G && Array.isArray(G.seen) && SPECIES[sp] && !G.seen.includes(sp)) G.seen.push(sp); }
 
   // Attack effects: small pixel particles drawn over the target, one look per move type.
   // fx = { type, x, y (centre of the target), t (0..1), strong }
@@ -2658,27 +3395,42 @@
           if (puff < 1) for (let d = 0; d < 3; d++) dot(x + (d - 1) * 12 * puff, fx.y + 28 - puff * 10, 6, '#d8cdbb');
         }
       }
+    } else if (fx.type === 'ice') {                 // ice shards falling, then a frosty burst
+      for (let i = 0; i < 8 * n; i++) {
+        const start = rnd(i, 1) * 0.35, fall = Math.min(1, Math.max(0, (t - start) / 0.4));
+        if (t < start || fall >= 1) continue;
+        const x = fx.x - 50 + rnd(i, 2) * 100, y = fx.y - 90 + fall * 110;
+        b.fillStyle = '#2f6f9a'; b.fillRect(Math.round(x) - 3, Math.round(y) - 9, 6, 16);
+        b.fillStyle = '#bfe9ff'; b.fillRect(Math.round(x) - 2, Math.round(y) - 8, 4, 14);
+        b.fillStyle = '#ffffff'; b.fillRect(Math.round(x) - 1, Math.round(y) - 8, 1, 10);
+      }
+      if (t > 0.45) {
+        const p = (t - 0.45) / 0.55;
+        for (let i = 0; i < 16 * n; i++) {
+          const a = i / (16 * n) * Math.PI * 2, r = 10 + p * 60;
+          dot(fx.x + Math.cos(a) * r, fx.y + 10 + Math.sin(a) * r * 0.6, p < 0.6 ? 8 : 5, pick(['#ffffff', '#bfe9ff', '#7fc8f0'], i));
+        }
+      }
+    } else if (fx.type === 'wind') {                // gusts swirling around the target, then a burst outward
+      for (let k = 0; k < 3; k++) {
+        const r0 = 22 + k * 14, spin = t * (6 + k) + k * 2.1;
+        for (let j = 0; j < 10 * n; j++) {
+          const a = spin + j * 0.32, r = r0 + Math.sin(t * 8 + j) * 4 + (t > 0.6 ? (t - 0.6) * 120 : 0);
+          if (t > 0.6 && j % 2) continue;
+          dot(fx.x + Math.cos(a) * r * 1.3, fx.y + Math.sin(a) * r * 0.55 - k * 10, j % 3 ? 6 : 8, pick(['#ffffff', '#c9f1f6', '#7fd6e2', '#3fa9bf'], j + k));
+        }
+      }
+      for (let i = 0; i < 8 * n; i++) {
+        const life = (t * 1.4 + rnd(i, 1)) % 1;
+        dot(fx.x - 70 + life * 140, fx.y - 50 + rnd(i, 2) * 90, 6, i % 2 ? '#ffffff' : '#c9f1f6');
+        dot(fx.x - 64 + life * 140, fx.y - 50 + rnd(i, 2) * 90, 4, '#ffffff');
+      }
     } else if (fx.type === 'ghost') {               // a dark core with wisps spiralling inward
       const pulse = 14 + Math.round(Math.sin(t * 16) * 4) + Math.round(t * 16);
       dot(fx.x, fx.y, pulse + 6, '#3a2760'); dot(fx.x, fx.y, pulse, '#5b3f8a'); dot(fx.x, fx.y, Math.max(4, pulse - 10), '#c9a8ff');
       for (let i = 0; i < 18 * n; i++) {
         const a = i * 0.9 + t * 7, r = 62 * (1 - t) + 10 + rnd(i, 1) * 10;
         dot(fx.x + Math.cos(a) * r, fx.y + Math.sin(a) * r * 0.7, i % 3 ? 10 : 6, pick(['#c9a8ff', '#8560b8', '#5b3f8a', '#f0e6ff'], i));
-      }
-    } else if (fx.type === 'wind') {                // gusts sweeping across in curls, with leaves of light
-      for (let k = 0; k < Math.round(3 * n); k++) {
-        const s0 = k * 0.12, life = (t - s0) / 0.6;
-        if (life < 0 || life > 1) continue;
-        const y0 = fx.y - 40 + k * 26;
-        for (let j = 0; j < 16; j++) {
-          const p = j / 15, x = fx.x - 90 + (life * 1.4 - 0.2 + p * 0.5) * 140;
-          const curl = p > 0.75 ? Math.sin((p - 0.75) * 4 * Math.PI) * 10 : 0;
-          dot(x, y0 + Math.sin(p * 5 + life * 6) * 6 - curl, j % 4 ? 6 : 8, pick(['#ffffff', '#c3eef4', '#6fcad6'], j + k));
-        }
-      }
-      for (let i = 0; i < 12 * n; i++) {
-        const life = (t * 1.3 + rnd(i, 1)) % 1;
-        dot(fx.x - 70 + life * 140, fx.y - 50 + rnd(i, 2) * 90 + Math.sin(life * 10 + i) * 8, 4, pick(['#e8fbff', '#8fd8e3'], i));
       }
     } else if (fx.type === 'evolve') {              // sparkles rising all around
       for (let i = 0; i < 34; i++) {
@@ -2700,6 +3452,10 @@
 
   function drawBattle() {
     b.drawImage(IMG.battle_bg, 0, 0);
+    if (mode === 'battle' && !MAP.indoor) {
+      const n = nightLevel();
+      if (n > 0) { b.fillStyle = 'rgba(12,18,58,' + (0.4 * n) + ')'; b.fillRect(0, 0, VW, BAND); }
+    }
     if (bt.evo) {                                   // evolution: one monster, centre stage
       const sp = SPECIES[bt.evo.showNew ? bt.evo.to : bt.evo.from];
       const im = IMG['monsters/' + sp.img];
@@ -2712,7 +3468,8 @@
       if (s.blink || s.alpha <= 0) return;
       b.globalAlpha = Math.max(0, Math.min(1, s.alpha));
       // sprites are drawn at twice their size; evolved forms have bigger sprites and stand a little lower
-      const im = IMG['monsters/' + SPECIES[m.sp].img + (back ? '_back' : '')];
+      const imName = 'monsters/' + SPECIES[m.sp].img + (back ? '_back' : '');
+      const im = m.shiny ? shinyImg(imName) : IMG[imName];
       const w = im.width * 2, h = im.height * 2, drop = Math.round((h - 128) / 4);
       let top = SPOT[side].y + drop - h;
       if (side === 'foe') top = Math.max(4, top);
@@ -2786,6 +3543,18 @@
         ctx.fillStyle = '#efe6c8'; roundRect(cx + 1, cy + 1, cellW - 2, m.rowH - 2, 4); ctx.fill();
         text('▶', cx + 5, mid - 1, 9, '#c0442f');
       }
+      if (o.icon) {                            // a picture cell: the monster, its number and name below
+        const im = o.silhouette ? silhouette(o.icon) : IMG[o.icon];
+        const k = 34 / Math.max(im.width, im.height);
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = o.faded ? 0.45 : 1;
+        ctx.drawImage(im, cx + cellW / 2 - im.width * k / 2, cy + 37 - im.height * k, im.width * k, im.height * k);
+        ctx.globalAlpha = 1;
+        const t = fitText(o.label, cellW - 8, 10, false, 9);
+        text(t.s, cx + cellW / 2, cy + 50, t.px, o.caughtMark ? '#2b2420' : '#8a8478', 'center');
+        if (o.caughtMark) text('●', cx + cellW - 10, cy + 12, 8, '#c0442f', 'center');
+        return;
+      }
       let room = cellW - 26;
       if (o.badge) { setFont(10, true); room -= ctx.measureText(TYPES[o.badge].name).width + 18; }
       if (o.right) { setFont(11); room -= ctx.measureText(o.right).width + 6; }
@@ -2844,7 +3613,7 @@
     const lvW = ctx.measureText(lv).width;
     setFont(10, true);
     const badgeW = ctx.measureText(TYPES[SPECIES[m.sp].type].name).width + 10;
-    const t = fitText(nm(m), right - x - lvW - badgeW - 14, 13, true, 10);
+    const t = fitText((m.shiny ? '✦' : '') + nm(m), right - x - lvW - badgeW - 14, 13, true, 10);
     text(t.s, x, y, t.px, '#2b2420', 'left', true);
     badge(SPECIES[m.sp].type, x + 6 + ctx.measureText(t.s).width, y - 2);
     text(lv, right, y, gold ? 13 : 11, gold ? '#c08a12' : '#5a5048', 'right', gold);
@@ -2862,15 +3631,15 @@
     box(24, 10, 432, 300);
     text('ตารางแพ้ธาตุ', 40, 33, 14, '#2b2420', 'left', true);
     text('ท่าที่ได้เปรียบแรงขึ้น 1.5 เท่า  ท่าที่เสียเปรียบเหลือ 2 ใน 3', 444, 33, 10, '#5a5048', 'right');
-    const shown = Object.keys(TYPES).filter((t) => !TYPES[t].hidden), rowH = Math.min(34, Math.floor(210 / (shown.length - 1)));
-    shown.forEach((type, i) => {
-      const y = 62 + i * rowH, links = typeLinks(type);
-      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 19, 416, rowH - 4, 4); ctx.fill(); }
+    Object.keys(TYPES).filter((t) => !TYPES[t].hidden).forEach((type, i) => {
+      const y = 58 + i * 26, links = typeLinks(type);
+      if (i % 2 === 0) { ctx.fillStyle = '#f1e9cf'; roundRect(32, y - 16, 416, 24, 4); ctx.fill(); }
       badge(type, 42, y);
       text('ชนะทาง', 96, y + 1, 11, '#2f8a3a', 'left', true);
-      badges(links.beats, 142, y);
-      text('แพ้ทาง', 282, y + 1, 11, '#c0442f', 'left', true);
-      badges(links.weakTo, 322, y);
+      const end = badges(links.beats, 142, y);
+      const lx = Math.max(282, end + 8);                // a long row pushes the weaknesses right
+      text('แพ้ทาง', lx, y + 1, 11, '#c0442f', 'left', true);
+      badges(links.weakTo, lx + 40, y);
     });
     text('กดปุ่มใดก็ได้เพื่อปิด', 444, 300, 10, '#5a5048', 'right');
   }
@@ -2880,13 +3649,13 @@
     const sp = SPECIES[m.sp], st = stats(m), links = typeLinks(sp.type);
     box(40, 12, 400, 296);
     ctx.fillStyle = '#e9f0d8'; roundRect(52, 24, 100, 100, 6); ctx.fill();
-    const im = IMG['monsters/' + sp.img], k = 96 / Math.max(im.width, im.height);
+    const im = m.shiny ? shinyImg('monsters/' + sp.img) : IMG['monsters/' + sp.img], k = 96 / Math.max(im.width, im.height);
     ctx.imageSmoothingEnabled = false;
     if (hasAura(m.sp)) drawAura(ctx, m.sp, im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
     ctx.drawImage(im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
     setFont(12); const lvW = ctx.measureText('Lv.' + m.level).width;
     setFont(10, true); const badgeW = ctx.measureText(TYPES[sp.type].name).width + 10;
-    const cardName = fitText(m.nick ? m.nick + ' (' + sp.name + ')' : sp.name, 428 - 164 - lvW - badgeW - 16, 15, true, 11);
+    const cardName = fitText((m.shiny ? '✦ ' : '') + (m.nick ? m.nick + ' (' + sp.name + ')' : sp.name), 428 - 164 - lvW - badgeW - 16, 15, true, 11);
     text(cardName.s, 164, 42, cardName.px, '#2b2420', 'left', true);
     badge(sp.type, 170 + ctx.measureText(cardName.s).width, 40);
     text('Lv.' + m.level, 428, 42, 12, '#5a5048', 'right');
@@ -2926,6 +3695,7 @@
     b.drawImage(IMG['monsters/starter_water_narwhal'], 176, 134, 128, 128);
     b.drawImage(IMG['monsters/starter_leaf_pangolin'], 292, 150, 128, 128);
     if (LK.on) skyLanterns(VW, BAND, 12);
+    if (XM.on) snowfall(VW, BAND, 80);
   }
   function drawTitleText() {
     ctx.lineJoin = 'round';
@@ -2939,6 +3709,11 @@
       setFont(14, true); ctx.lineWidth = 4;
       ctx.strokeText('~ ' + LOY_KRATHONG.name + ' ~', 240, 118);
       ctx.fillStyle = '#ffcf5a'; ctx.fillText('~ ' + LOY_KRATHONG.name + ' ~', 240, 118);
+    }
+    if (XM.on) {
+      setFont(14, true); ctx.lineWidth = 4; ctx.strokeStyle = '#2b2420';
+      ctx.strokeText('~ ' + CHRISTMAS.name + ' ~', 240, 118);
+      ctx.fillStyle = '#ff8a8a'; ctx.fillText('~ ' + CHRISTMAS.name + ' ~', 240, 118);
     }
   }
 
@@ -2977,11 +3752,11 @@
     if (mode === 'world' && G && !G.flags.hideGoal && !ui.banner && !ui.msg && !ui.menu && !ui.card && !ui.chart) {
       const q = questNow();
       if (q) {
-        const key = q.text + '|' + (LK.step() || '');
+        const evNow = eventStep();
+        const key = q.text + '|' + (evNow ? evNow.text : '');
         if (goalUi.last !== null && goalUi.last !== key) { goalUi.glow = 3; AUDIO.sfx('levelup'); }
         goalUi.last = key;
-        const ev = LK.step();
-        const line = '◆ เป้าหมาย : ' + q.text + (q.hint ? '  (' + q.hint + ')' : '') + (ev ? '\n◇ ลอยกระทง : ' + ev : '');
+        const line = '◆ เป้าหมาย : ' + q.text + (q.hint ? '  (' + q.hint + ')' : '') + (evNow ? '\n◇ ' + evNow.label + ' : ' + evNow.text : '');
         const lines = wrap(line, 400, 11);
         setFont(11, true);                // measured bold: the widest it is ever drawn
         const w = Math.min(460, Math.max(...lines.map((l) => ctx.measureText(l).width)) + 30), h = 10 + lines.length * 15;
@@ -3015,6 +3790,7 @@
     }
     if (ui.msg) ui.msg.shown += dt * 48;
     if (ui.banner && (ui.banner.t += dt) > 2.6) ui.banner = null;
+    if (!ui.banner && mode === 'world' && toasts.length && !ui.msg) ui.banner = { text: toasts.shift(), t: 0 };
     if (goalUi.glow > 0) goalUi.glow = Math.max(0, goalUi.glow - dt);
     updateVirtual(dt);
     if (mode === 'world') updateWorld(dt);
@@ -3031,6 +3807,7 @@
   }
   function render() {
     const top = uiTop();
+    b.setTransform(bufK(), 0, 0, bufK(), 0, 0);
     // beyond the edge of an outdoor map there is just more grass; indoors it stays black
     b.fillStyle = mode === 'world' && MAP && !MAP.indoor ? '#72ce37' : '#000';
     b.fillRect(0, 0, VW, VH);
@@ -3045,7 +3822,7 @@
       b.restore();
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = HD;
     ctx.drawImage(buf, 0, 0, canvas.width, canvas.height);
     ctx.setTransform(S, 0, 0, S, 0, top * S);        // everything below is laid out inside the band
     if (mode === 'loading') text('กำลังโหลด...', 240, 164, 14, '#ffffff', 'center');
