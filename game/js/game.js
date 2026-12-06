@@ -202,17 +202,44 @@
 
   function newGame() {
     G = { player: { ...START_SPOT }, party: [], lab: [], bag: { capsule: 0, potion: 0 },
-          caught: [], flags: {}, steps: 0, gold: GOLD_START };
+          caught: [], flags: {}, steps: 0, gold: GOLD_START, tr: { level: 1, exp: 0 } };
   }
   // fills in what older saves did not have yet
   function upgradeSave() {
     if (typeof G.gold !== 'number') G.gold = GOLD_START;
+    if (!G.tr) G.tr = { level: 1, exp: 0 };
     if (!Array.isArray(G.seen)) G.seen = G.caught.slice();
     for (const id of Object.keys(ITEMS)) if (typeof G.bag[id] !== 'number') G.bag[id] = 0;
     if (G.flags.badge1 && !G.flags.stones1) { G.flags.stones1 = true; G.bag.stone_rock += GYM_STONES; }
     if (G.flags.badge2 && !G.flags.stones2) { G.flags.stones2 = true; G.bag.stone_water += GYM_STONES; }
   }
   const rarityOf = (sp) => RARITY[SPECIES[sp].rarity || 'common'];
+
+  // ---- the trainer's own level
+  // Winning and catching also give the trainer experience. Each trainer level makes the
+  // team learn a little faster (+2% monster experience per level, up to +60%) and comes with
+  // a reward: gold, a potion and a capsule, and better items every fifth level.
+  const TR_MAX = 31;
+  const trNeed = (level) => 80 * level;           // experience from this level to the next
+  const trBonus = () => 1 + Math.min(0.6, (G.tr.level - 1) * 0.02);
+  async function trainerExp(amount) {
+    if (G.tr.level >= TR_MAX || amount <= 0) return;
+    G.tr.exp += amount;
+    await say('{ชื่อ}ได้รับค่าประสบการณ์เทรนเนอร์ ' + amount + ' แต้ม');
+    while (G.tr.level < TR_MAX && G.tr.exp >= trNeed(G.tr.level)) {
+      G.tr.exp -= trNeed(G.tr.level);
+      G.tr.level++;
+      const L = G.tr.level, gold = 40 * L, big = L % 5 === 0;
+      G.gold += gold; G.bag.potion++; G.bag.capsule++;
+      if (big) { G.bag.potion_plus++; G.bag.capsule_gold++; }
+      AUDIO.sfx('levelup');
+      await say('เลเวลเทรนเนอร์อัปเป็น Lv.' + L + '!\nมอนสเตอร์ในทีมได้ค่าประสบการณ์เพิ่ม +' + Math.round((trBonus() - 1) * 100) + '%');
+      await say('รางวัลเลเวลเทรนเนอร์ : ' + gold + ' ทอง ยา 1 ขวด แคปซูล 1 ลูก'
+        + (big ? '\nโบนัสทุก 5 เลเวล : ยาชั้นดี 1 ขวด แคปซูลทอง 1 ลูก' : ''));
+      if (L === TR_MAX) { G.tr.exp = 0; await say('เลเวลเทรนเนอร์ถึงขั้นสูงสุดแล้ว สุดยอดไปเลย!'); }
+    }
+  }
+  const trLine = () => 'เทรนเนอร์ Lv.' + G.tr.level + (G.tr.level < TR_MAX ? ' (' + G.tr.exp + '/' + trNeed(G.tr.level) + ')' : ' (สูงสุด)');
   // can this monster evolve now? (level reached, and the gym stone in the bag if it needs one)
   function canEvolve(m) {
     const evo = SPECIES[m.sp].evolve;
@@ -1334,6 +1361,8 @@
       await say('...ยังเป็นนายที่เก่งกว่าอยู่ดี แต่ฉันจะตามให้ทันแน่!');
       await say('ได้รับแคปซูลทอง 3 ลูกและยาชั้นดี 3 ขวด!');
       await say('ยินดีด้วย! คุณผ่านด่าน 5 แล้ว\nทางใต้ของประตูเมืองเก่าคือด่าน 6 ดอยหมอกเย็น');
+      AUDIO.sfx('fanfare');
+      await say('ปลดล็อกโหมดต่อสู้อัตโนมัติแล้ว!\nระหว่างต่อสู้ กดปุ่ม "ออโต้" มุมขวาบน (หรือปุ่ม Q) เพื่อเปิด/ปิด');
       save();
     },
     async ruin_prasat() { await say('จารึกบนแผ่นหินเลือนลาง...\n"ณ เมืองนี้ ช้างเผือกแห่งฟ้าเคยลงมาเยือน"'); },
@@ -2651,7 +2680,7 @@
       opts.push({ label: 'เมนูอื่น ๆ' + (dailyReady() ? '  ✦' : ''), sub: 'สมุดมอนสเตอร์ · ภารกิจรายวัน · ตารางแพ้ธาตุ · ออนไลน์ / อันดับ' });
       const i = await choose(opts, {
         x: 50, y: 24, w: 380, rowH: 30, cancellable: true, start: at,
-        title: G.party.length ? 'ทีมของ' + (G.name || DEFAULT_NAME) + '  (เลือกเพื่อดูข้อมูล)' : 'ยังไม่มีมอนสเตอร์ในทีม',
+        title: (G.party.length ? 'ทีมของ' + (G.name || DEFAULT_NAME) : 'ยังไม่มีมอนสเตอร์ในทีม') + '   ' + trLine(),
         footer: 'ทอง ' + G.gold + '   แคปซูล ' + itemCount('ball') + '   ยา ' + itemCount('heal')
           + '   จับได้ ' + goalCaught().length + '/6   เหรียญตรา ' + ((G.flags.badge1 ? 1 : 0) + (G.flags.badge2 ? 1 : 0) + (G.flags.badge3 ? 1 : 0) + (G.flags.badge4 ? 1 : 0)) });
       if (i < 0) break;
@@ -2774,6 +2803,7 @@
       trainerX: trainer ? 0 : null, capsule: null, showMe: true, showFoe: !trainer,
       fx: null, evo: null, evolving: [], pop: null,
       round: 0, ready: new Map(),       // turn counter; monster -> { move id: turn it is ready again }
+      autoOk: !opts.legend,             // auto battle can play this one (not the legend, not live online)
     };
     if (opts.legend) { bt.spr.foe.dx = 0; bt.spr.foe.dy = -240; }      // it descends from the sky
     mode = 'battle';
@@ -2886,9 +2916,25 @@
       await tween(420, (t) => { s.dy = 46 * t; s.alpha = 1 - t; });
       await say((side === 'me' ? nm(bt.me) : foeName()) + 'หมดแรง!');
     }
-    async function gainExp(m, amount) {
+    // Experience for beating (or catching) a monster: 25 per foe level, x1.5 from a trainer,
+    // up to x2 when the foe is above my level (so a team that falls behind catches up fast),
+    // and the trainer-level bonus on top.
+    function expFor(foe, m) {
+      const behind = Math.min(1, Math.max(0, foe.level - m.level) * 0.1);
+      return Math.floor(25 * foe.level * (trainer ? 1.5 : 1) * (1 + behind) * trBonus());
+    }
+    // The monster that fought gets the full amount; the rest of the team, if still standing,
+    // gets half, so monsters on the bench grow too.
+    async function shareExp(foe, mult = 1) {
+      await gainExp(bt.me, expFor(foe, bt.me) * mult);
+      const rest = G.party.filter((m) => m !== bt.me && m.hp > 0 && m.level < 50);
+      if (!rest.length) return;
+      await say('มอนสเตอร์ตัวอื่นในทีมได้รับค่าประสบการณ์ครึ่งหนึ่งด้วย');
+      for (const m of rest) await gainExp(m, Math.floor(expFor(foe, m) * mult / 2), true);
+    }
+    async function gainExp(m, amount, quiet) {
       m.exp += amount;
-      await say(nm(m) + 'ได้รับค่าประสบการณ์ ' + amount + ' แต้ม');
+      if (!quiet) await say(nm(m) + 'ได้รับค่าประสบการณ์ ' + amount + ' แต้ม');
       while (m.level < 50 && m.exp >= expAt(m.level + 1)) {
         m.level++;
         m.hp = stats(m).hp;               // a level up restores all hit points
@@ -2976,7 +3022,7 @@
       // during the Loy Krathong festival, beating a wild ghost krathong gives double experience
       const lkBonus = LK.on && !trainer && !opts.pvp && /^krathong/.test(bt.foe.sp);
       if (lkBonus) { AUDIO.sfx('levelup'); await say('เทศกาลลอยกระทง : ปราบกระทงผี ได้รับค่าประสบการณ์ x2!'); }
-      if (!opts.pvp) await gainExp(bt.me, Math.floor(50 * bt.foe.level / 5 * (trainer ? 1.5 : 1)) * (lkBonus ? 2 : 1));
+      if (!opts.pvp) await shareExp(bt.foe, lkBonus ? 2 : 1);
       const next = bt.foes.find((m) => m.hp > 0);
       if (!next) return true;
       bt.foe = next; bt.hp.foe = next.hp; noteSeen(next.sp);
@@ -3156,6 +3202,7 @@
           AUDIO.music(null); AUDIO.sfx('caught');
           await say('จับ' + nm(bt.foe) + 'ได้แล้ว!');
           noteCaught(bt.foe.sp);
+          await shareExp(bt.foe);            // catching counts as a win for experience
           dailyTick('catch');
           if (await yesNo('จะตั้งชื่อเล่นให้' + nm(bt.foe) + 'ไหม?')) await askNick(bt.foe);
           if (G.party.length < PARTY_MAX) G.party.push(bt.foe);
@@ -3200,6 +3247,10 @@
       G.gold += gold;
       AUDIO.sfx('coin');
       await say('ได้รับเหรียญทอง ' + gold + ' ทอง!');
+    }
+    if ((result === 'win' || result === 'caught') && !opts.pvp) {
+      const levels = foes.reduce((n, m) => n + m.level, 0);
+      await trainerExp(result === 'caught' ? bt.foe.level * 4 : trainer ? levels * 5 : levels * 3);
     }
     if (result !== 'lose' && !opts.pvp) {
       for (const m of G.party) if (m.hp > 0 && canEvolve(m) && !bt.evolving.includes(m)) bt.evolving.push(m);
@@ -3749,7 +3800,8 @@
     last = now;
     pollGamepad();
     const n = bot.on ? bot.speed : 1;
-    for (let i = 0; i < n; i++) { if (bot.on) botStep(dt); tick(dt); }
+    for (let i = 0; i < n; i++) { if (bot.on) botStep(dt); else autoStep(dt); tick(dt); }
+    showAutoButton();
     render();
     requestAnimationFrame(frame);
   }
@@ -3865,6 +3917,9 @@
     setupInstall();
     // The auto-play bot is for testing only: its button and the P key exist only when the
     // page is opened with ?bot in the address (e.g. index.html?bot or index.html?test&bot).
+    const autoBtn = document.getElementById('btnAuto');
+    autoBtn.addEventListener('click', (ev) => { ev.preventDefault(); toggleAuto(); autoBtn.blur(); });
+    window.addEventListener('keydown', (ev) => { if ((ev.key === 'q' || ev.key === 'Q') && !ev.repeat && !typing(ev)) toggleAuto(); });
     const botBtn = document.getElementById('btnBot');
     if (/[?&]bot(&|=|$)/.test(location.search)) {
       botBtn.hidden = false;
@@ -3882,6 +3937,57 @@
   // phones often close a page without "beforeunload", so also save when it goes to the background
   document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'world' && !busy) save(); });
 
+
+  // ------------------------------------------------------------ auto battle
+  // Unlocked by clearing stage 5. While it is on, battles play themselves: each turn the
+  // strongest ready move is used, a fallen monster is replaced by the healthiest one, and
+  // messages move on by themselves. It never uses items, throws capsules or runs away, and
+  // choices that matter (forgetting a move for a new one, nicknames) are left to the player.
+  // The setting is kept in the save; it does not run in live online battles or with the legend.
+  const auto = { cool: 0, read: 0, shown: '' };
+  const autoUnlocked = () => !!(G && G.flags.stage5);
+  const autoActive = () => mode === 'battle' && bt && bt.autoOk && autoUnlocked() && !!G.flags.autoBattle;
+  function toggleAuto() {
+    if (!(mode === 'battle' && bt && bt.autoOk && autoUnlocked())) return;
+    G.flags.autoBattle = !G.flags.autoBattle;
+    auto.cool = 0.2; auto.read = 0;
+    AUDIO.sfx(G.flags.autoBattle ? 'confirm' : 'cancel');
+  }
+  function showAutoButton() {
+    const el = document.getElementById('btnAuto');
+    if (!el) return;
+    const show = mode === 'battle' && !!bt && bt.autoOk && autoUnlocked() && !bot.on;
+    const on = show && !!G.flags.autoBattle;
+    const key = show ? (on ? 'on' : 'off') : '';
+    if (auto.shown === key) return;
+    auto.shown = key;
+    el.hidden = !show;
+    el.classList.toggle('on', on);
+    el.textContent = on ? '⚔ ออโต้ : เปิด' : '⚔ ออโต้';
+  }
+  function autoStep(dt) {
+    if (!autoActive()) return;
+    if (ui.msg) {                        // let each page be read for a moment, then move on
+      const len = pageLength(ui.msg.pages[ui.msg.page]);
+      if (ui.msg.shown < len) { auto.read = 0; return; }
+      if ((auto.read += dt) < 0.45) return;
+      auto.read = 0;
+      press('ok', false);
+      return;
+    }
+    auto.read = 0;
+    const m = ui.menu;
+    if (!m || ui.wait) return;
+    if ((auto.cool -= dt) > 0) return;
+    auto.cool = 0.25;
+    let i = -1;
+    if (m.kind === 'act') i = m.opts.findIndex((o) => o.label === 'ต่อสู้');
+    else if (m.kind === 'move') i = botMenuPick(m);
+    else if (m.kind === 'mon' && !m.cancellable) i = botMenuPick(m);
+    if (i < 0 || !m.opts[i] || m.opts[i].disabled) return;   // anything else waits for the player
+    m.index = i; if (m.onMove) m.onMove(i);
+    press('ok', false);
+  }
 
   // ------------------------------------------------------------ auto-play bot
   // For testing: plays by itself. It answers messages and menus, fights with the strongest
