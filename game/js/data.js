@@ -690,7 +690,16 @@ const ITEMS = {
   stone_water: { name: 'หินวิวัฒน์วารี', kind: 'stone', price: 2000, need: 'badge2',
                  desc: 'มอนสเตอร์หายากใช้วิวัฒนาการ (กระทงผี, ร่างที่ 2)' },
 };
-const SHOP_STOCK = ['capsule', 'capsule_gold', 'potion', 'potion_plus', 'stone_rock', 'stone_water'];
+// Experience potions, one for each type: "xp_fire", "xp_water", ... Each works only on a monster
+// of its own type and gives it XP_POTION_EXP experience at once. Used from the team menu.
+// The shop shows them as one row that opens a list of types.
+const XP_POTION_EXP = 5000, XP_POTION_PRICE = 2000;
+for (const t of Object.keys(TYPES)) {
+  if (TYPES[t].hidden) continue;
+  ITEMS['xp_' + t] = { name: 'น้ำยา EXP ธาตุ' + TYPES[t].name, kind: 'xp', type: t, price: XP_POTION_PRICE,
+    desc: 'ให้ค่าประสบการณ์ ' + XP_POTION_EXP + ' แต้ม กับมอนสเตอร์ธาตุ' + TYPES[t].name + 'เท่านั้น' };
+}
+const SHOP_STOCK = ['capsule', 'capsule_gold', 'potion', 'potion_plus', 'xp', 'stone_rock', 'stone_water'];
 const GYM_STONES = 3;      // stones each gym leader gives
 // Gold: a new game starts with GOLD_START; old saves without gold get the same amount.
 // Beating a wild monster pays its level x GOLD_WILD; beating a trainer pays the sum of the

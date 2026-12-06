@@ -1720,19 +1720,79 @@
     },
   };
 
+  const xpIds = () => Object.keys(ITEMS).filter((id) => ITEMS[id].kind === 'xp');
+  // A monster keeps at most MAX_MOVES moves. With a full set the player chooses one to
+  // forget, or keeps the old set.
+  async function learnMove(m, id) {
+    const mv = MOVES[id];
+    if (m.moves.length < MAX_MOVES) {
+      m.moves.push(id);
+      await say(nm(m) + 'เรียนรู้ท่า' + mv.name + '!');
+      return;
+    }
+    await say(nm(m) + 'อยากเรียนท่า' + mv.name + ' (ธาตุ' + TYPES[mv.type].name + ' พลัง ' + mv.power + ')\nแต่จำท่าได้สูงสุด ' + MAX_MOVES + ' ท่า');
+    const opts = m.moves.map((x) => moveOption(x, null));
+    opts.push({ label: 'ไม่เรียนท่าใหม่', sub: 'เก็บท่าเดิมไว้ทั้งหมด' });
+    const i = await choose(opts, { x: 4, y: 181, w: 472, cols: 2, rowH: 33, kind: 'learn', data: { mon: m, id },
+      title: 'จะให้ลืมท่าไหน เพื่อเรียนท่า' + mv.name + '?' });
+    if (i >= m.moves.length) { await say(nm(m) + 'ไม่ได้เรียนท่า' + mv.name); return; }
+    const old = MOVES[m.moves[i]].name;
+    m.moves[i] = id;
+    await say('1... 2... 3... ปิ๊ง!\n' + nm(m) + 'ลืมท่า' + old + ' แล้วเรียนรู้ท่า' + mv.name + '!');
+  }
+  // Use an experience potion of the monster's type from the team menu. Levels and moves come
+  // at once; an evolution that becomes possible happens after the next battle.
+  async function useXpPotion(m) {
+    const id = 'xp_' + SPECIES[m.sp].type, it = ITEMS[id];
+    if (!it) { await say(nm(m) + 'ใช้น้ำยา EXP ไม่ได้'); return; }
+    if (m.level >= 50) { await say(nm(m) + 'เลเวลสูงสุดแล้ว (Lv.50)'); return; }
+    if (!G.bag[id]) { await say('ไม่มี' + it.name + '\nซื้อได้ที่ร้านค้า ขวดละ ' + it.price + ' ทอง'); return; }
+    if (!(await yesNo('ใช้' + it.name + 'กับ' + nm(m) + 'ไหม?\n(มีอยู่ ' + G.bag[id] + ' ขวด)'))) return;
+    G.bag[id]--;
+    m.exp = Math.max(m.exp, expAt(m.level)) + XP_POTION_EXP;
+    AUDIO.sfx('heal');
+    await say(nm(m) + 'ดื่ม' + it.name + '\nได้รับค่าประสบการณ์ ' + XP_POTION_EXP + ' แต้ม!');
+    const from = m.level;
+    while (m.level < 50 && m.exp >= expAt(m.level + 1)) {
+      const before = stats(m).hp;
+      m.level++;
+      if (m.hp > 0) m.hp = Math.min(stats(m).hp, m.hp + stats(m).hp - before);
+      for (const [lv, mv] of SPECIES[m.sp].moves) if (lv === m.level && !m.moves.includes(mv)) {
+        await say(nm(m) + 'เลเวลอัปเป็น Lv.' + m.level + '!');
+        await learnMove(m, mv);
+      }
+    }
+    if (m.level > from) { AUDIO.sfx('levelup'); await say(nm(m) + 'เลเวลอัปจาก Lv.' + from + ' เป็น Lv.' + m.level + '!'); }
+    else await say('อีกนิดเดียวจะเลเวลอัปแล้ว');
+    if (canEvolve(m)) await say(nm(m) + 'พร้อมวิวัฒนาการแล้ว!\nจะวิวัฒนาการหลังการต่อสู้ครั้งถัดไป');
+    save();
+  }
+
   // Buying: pick an item, then how many. Gold is shown at the bottom of the list.
   async function shop(hello) {
     await say(hello);
     let at = 0;
     for (;;) {
-      const stock = SHOP_STOCK.filter((id) => !ITEMS[id].need || G.flags[ITEMS[id].need]);
-      const opts = stock.map((id) => ({ label: ITEMS[id].name, right: ITEMS[id].price + ' ทอง',
-        sub: ITEMS[id].desc + '  (มีอยู่ ' + G.bag[id] + ')' }));
+      const stock = SHOP_STOCK.filter((id) => id === 'xp' || !ITEMS[id].need || G.flags[ITEMS[id].need]);
+      const xpHeld = xpIds().reduce((n, id) => n + G.bag[id], 0);
+      const opts = stock.map((id) => id === 'xp'
+        ? { label: 'น้ำยาค่าประสบการณ์ (แยกตามธาตุ)', right: XP_POTION_PRICE + ' ทอง',
+            sub: '+' + XP_POTION_EXP + ' EXP ใช้กับมอนสเตอร์ธาตุเดียวกัน  (มีอยู่ ' + xpHeld + ')' }
+        : { label: ITEMS[id].name, right: ITEMS[id].price + ' ทอง', sub: ITEMS[id].desc + '  (มีอยู่ ' + G.bag[id] + ')' });
       const i = await choose(opts, { x: 40, y: 8, w: 400, rowH: 34, cancellable: true, start: at,
         title: 'ร้านค้า  เลือกของที่จะซื้อ', footer: 'เหรียญทองของคุณ : ' + G.gold + ' ทอง' });
       if (i < 0) break;
       at = i;
-      const id = stock[i], it = ITEMS[id];
+      let id = stock[i];
+      if (id === 'xp') {                   // which type of experience potion
+        const ids = xpIds();
+        const t = await choose(ids.map((x) => ({ label: 'น้ำยา', badge: ITEMS[x].type,
+          right: 'มี ' + G.bag[x] })), { x: 120, y: 30, w: 240, cols: 2, rowH: 28, cancellable: true,
+          title: 'น้ำยา EXP ธาตุไหน?', footer: XP_POTION_PRICE + ' ทอง / ขวด   (มี ' + G.gold + ' ทอง)' });
+        if (t < 0) continue;
+        id = ids[t];
+      }
+      const it = ITEMS[id];
       if (G.gold < it.price) { await say('เหรียญทองไม่พอ... ' + it.name + 'ราคา ' + it.price + ' ทอง\nแต่คุณมี ' + G.gold + ' ทอง'); continue; }
       const amounts = [1, 5, 10];
       const q = await choose(amounts.map((n) => ({ label: n + ' ชิ้น', right: n * it.price + ' ทอง',
@@ -2711,8 +2771,11 @@
       }
       const m = G.party[i];
       ui.card = m;                         // the monster's information card
-      const pick = await choose(['ตั้งเป็นตัวนำ', 'ชื่อเล่น', 'กลับ'], { x: 150, y: 262, w: 282, cols: 3, rowH: 24, cancellable: true });
+      const xpId = 'xp_' + SPECIES[m.sp].type, xpN = ITEMS[xpId] ? G.bag[xpId] : 0;
+      const pick = await choose(['ตั้งเป็นตัวนำ', 'ชื่อเล่น', { label: 'น้ำยา EXP x' + xpN, disabled: !xpN || m.level >= 50 }, 'กลับ'],
+        { x: 46, y: 262, w: 388, cols: 4, rowH: 24, cancellable: true });
       ui.card = null;
+      if (pick === 2) { await useXpPotion(m); continue; }
       if (pick === 1) {
         const before = nm(m);
         if (await askNick(m)) await say(m.nick ? before + ' มีชื่อเล่นว่า ' + m.nick + ' แล้ว' : 'ลบชื่อเล่นแล้ว กลับไปเรียกว่า ' + nm(m));
@@ -2950,25 +3013,6 @@
       else if (evo && evo.item && m.level === evo.level && !bt.evolving.includes(m)) {
         await say(nm(m) + 'แข็งแกร่งพอจะวิวัฒนาการแล้ว\nแต่ต้องมี' + ITEMS[evo.item].name + 'จากยิมก่อน');
       }
-    }
-    // A monster keeps at most MAX_MOVES moves. With a full set the player chooses one to
-    // forget, or keeps the old set.
-    async function learnMove(m, id) {
-      const mv = MOVES[id];
-      if (m.moves.length < MAX_MOVES) {
-        m.moves.push(id);
-        await say(nm(m) + 'เรียนรู้ท่า' + mv.name + '!');
-        return;
-      }
-      await say(nm(m) + 'อยากเรียนท่า' + mv.name + ' (ธาตุ' + TYPES[mv.type].name + ' พลัง ' + mv.power + ')\nแต่จำท่าได้สูงสุด ' + MAX_MOVES + ' ท่า');
-      const opts = m.moves.map((x) => moveOption(x, null));
-      opts.push({ label: 'ไม่เรียนท่าใหม่', sub: 'เก็บท่าเดิมไว้ทั้งหมด' });
-      const i = await choose(opts, { x: 4, y: 181, w: 472, cols: 2, rowH: 33, kind: 'learn', data: { mon: m, id },
-        title: 'จะให้ลืมท่าไหน เพื่อเรียนท่า' + mv.name + '?' });
-      if (i >= m.moves.length) { await say(nm(m) + 'ไม่ได้เรียนท่า' + mv.name); return; }
-      const old = MOVES[m.moves[i]].name;
-      m.moves[i] = id;
-      await say('1... 2... 3... ปิ๊ง!\n' + nm(m) + 'ลืมท่า' + old + ' แล้วเรียนรู้ท่า' + mv.name + '!');
     }
     // Change a monster into its next form, on the battle screen once the fight is over.
     async function evolve(m) {
