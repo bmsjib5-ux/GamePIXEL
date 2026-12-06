@@ -2154,9 +2154,24 @@
       await tween(420, (t) => { s.dy = 46 * t; s.alpha = 1 - t; });
       await say((side === 'me' ? nm(bt.me) : foeName()) + 'หมดแรง!');
     }
-    async function gainExp(m, amount) {
+    // Experience for beating (or catching) a monster: 25 per foe level, x1.5 from a trainer,
+    // and up to x2 when the foe is above my level, so a team that falls behind catches up fast.
+    function expFor(foe, m) {
+      const behind = Math.min(1, Math.max(0, foe.level - m.level) * 0.1);
+      return Math.floor(25 * foe.level * (trainer ? 1.5 : 1) * (1 + behind));
+    }
+    // The monster that fought gets the full amount; the rest of the team, if still standing,
+    // gets half, so monsters on the bench grow too.
+    async function shareExp(foe, mult = 1) {
+      await gainExp(bt.me, expFor(foe, bt.me) * mult);
+      const rest = G.party.filter((m) => m !== bt.me && m.hp > 0 && m.level < 50);
+      if (!rest.length) return;
+      await say('มอนสเตอร์ตัวอื่นในทีมได้รับค่าประสบการณ์ครึ่งหนึ่งด้วย');
+      for (const m of rest) await gainExp(m, Math.floor(expFor(foe, m) * mult / 2), true);
+    }
+    async function gainExp(m, amount, quiet) {
       m.exp += amount;
-      await say(nm(m) + 'ได้รับค่าประสบการณ์ ' + amount + ' แต้ม');
+      if (!quiet) await say(nm(m) + 'ได้รับค่าประสบการณ์ ' + amount + ' แต้ม');
       while (m.level < 50 && m.exp >= expAt(m.level + 1)) {
         m.level++;
         m.hp = stats(m).hp;               // a level up restores all hit points
@@ -2242,7 +2257,7 @@
       // during the Loy Krathong festival, beating a wild ghost krathong gives double experience
       const lkBonus = LK.on && !trainer && !opts.pvp && /^krathong/.test(bt.foe.sp);
       if (lkBonus) { AUDIO.sfx('levelup'); await say('เทศกาลลอยกระทง : ปราบกระทงผี ได้รับค่าประสบการณ์ x2!'); }
-      if (!opts.pvp) await gainExp(bt.me, Math.floor(50 * bt.foe.level / 5 * (trainer ? 1.5 : 1)) * (lkBonus ? 2 : 1));
+      if (!opts.pvp) await shareExp(bt.foe, lkBonus ? 2 : 1);
       const next = bt.foes.find((m) => m.hp > 0);
       if (!next) return true;
       bt.foe = next; bt.hp.foe = next.hp;
@@ -2422,6 +2437,7 @@
           AUDIO.music(null); AUDIO.sfx('caught');
           await say('จับ' + nm(bt.foe) + 'ได้แล้ว!');
           noteCaught(bt.foe.sp);
+          await shareExp(bt.foe);            // catching counts as a win for experience
           if (await yesNo('จะตั้งชื่อเล่นให้' + nm(bt.foe) + 'ไหม?')) await askNick(bt.foe);
           if (G.party.length < PARTY_MAX) G.party.push(bt.foe);
           else {
