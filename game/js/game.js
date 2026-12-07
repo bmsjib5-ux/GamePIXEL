@@ -1720,7 +1720,45 @@
     },
   };
 
-  const xpIds = () => Object.keys(ITEMS).filter((id) => ITEMS[id].kind === 'xp');
+  const kindIds = (kind) => Object.keys(ITEMS).filter((id) => ITEMS[id].kind === kind);
+
+  // ---- awakening (level cap 50 -> 60 -> 70 -> 80)
+  const levelCap = (m) => 50 + 10 * (m.awaken || 0);
+  // the first form of a species' evolution line: monsters of one line count as the same kind
+  const PREV = {};
+  for (const [sp, s] of Object.entries(SPECIES)) if (s.evolve) PREV[s.evolve.to] = sp;
+  const lineRoot = (sp) => { while (PREV[sp]) sp = PREV[sp]; return sp; };
+  async function awakenMon(m) {
+    const stage = (m.awaken || 0) + 1, cap = levelCap(m), type = SPECIES[m.sp].type;
+    const stoneId = 'awk_' + type, stone = ITEMS[stoneId], need = AWAKEN_STONES[stage - 1];
+    if (stage > AWAKEN_MAX) { await say(nm(m) + 'ปลุกพลังครบ ' + AWAKEN_MAX + ' ขั้นแล้ว (Lv สูงสุด ' + cap + ')'); return; }
+    await say('ปลุกพลังขั้น ' + stage + ' : เลเวลสูงสุด ' + cap + ' → ' + (cap + 10)
+      + '\nต้องการ Lv.' + cap + ' และ' + SPECIES[lineRoot(m.sp)].name + 'อีก 1 ตัว (ร่างไหนก็ได้)'
+      + '\nและ' + (stone ? stone.name : 'หินปลุกพลัง') + ' ' + need + ' ก้อน (มี ' + (stone ? G.bag[stoneId] : 0) + ')');
+    if (!stone) return;
+    if (m.level < cap) { await say(nm(m) + 'ต้องถึง Lv.' + cap + ' ก่อน (ตอนนี้ Lv.' + m.level + ')'); return; }
+    if (G.bag[stoneId] < need) { await say(stone.name + 'ไม่พอ ต้องใช้ ' + need + ' ก้อน มีอยู่ ' + G.bag[stoneId] + ' ก้อน\nซื้อได้ที่ร้านค้า ก้อนละ ' + stone.price + ' ทอง'); return; }
+    const root = lineRoot(m.sp);
+    const pool = [...G.party.map((x) => [x, 'ทีม']), ...G.lab.map((x) => [x, 'กล่อง'])]
+      .filter(([x]) => x !== m && lineRoot(x.sp) === root)
+      .sort((a, b) => a[0].level - b[0].level);
+    if (!pool.length) { await say('ต้องมี' + SPECIES[root].name + 'อีก 1 ตัวในทีมหรือในกล่องฝาก\nเพื่อใช้ปลุกพลัง (ร่างไหนก็ได้ในสายเดียวกัน)'); return; }
+    const k = await choose(pool.map(([x, where]) => ({ label: nm(x) + '  Lv.' + x.level + (x.awaken ? '  ปลุก ' + x.awaken : ''),
+      badge: SPECIES[x.sp].type, right: where })), { x: 60, y: 20, w: 360, rowH: 26, cancellable: true,
+      title: 'เลือกตัวที่จะใช้ปลุกพลัง (ตัวนี้จะหายไป)' });
+    if (k < 0) return;
+    const [mat, where] = pool[k];
+    if (!(await yesNo('ใช้' + nm(mat) + ' Lv.' + mat.level + ' (' + where + ') และ' + stone.name + ' ' + need + ' ก้อน\nปลุกพลังขั้น ' + stage + ' ให้' + nm(m) + 'ไหม? ' + nm(mat) + 'จะหายไปถาวร'))) return;
+    if (where === 'ทีม') G.party.splice(G.party.indexOf(mat), 1); else G.lab.splice(G.lab.indexOf(mat), 1);
+    G.bag[stoneId] -= need;
+    m.awaken = stage;
+    m.hp = stats(m).hp;
+    AUDIO.sfx('evolve');
+    for (let i = 0; i < 3; i++) { await tween(120, (t) => { ui.flash = t; }); await tween(160, (t) => { ui.flash = 1 - t; }); }
+    AUDIO.sfx('fanfare');
+    await say(nm(m) + 'ตื่นพลังขั้น ' + stage + '!\nเลเวลสูงสุดเพิ่มเป็น Lv.' + levelCap(m) + ' แล้ว');
+    save();
+  }
   // A monster keeps at most MAX_MOVES moves. With a full set the player chooses one to
   // forget, or keeps the old set.
   async function learnMove(m, id) {
@@ -1745,7 +1783,7 @@
   async function useXpPotion(m) {
     const id = 'xp_' + SPECIES[m.sp].type, it = ITEMS[id];
     if (!it) { await say(nm(m) + 'ใช้น้ำยา EXP ไม่ได้'); return; }
-    if (m.level >= 50) { await say(nm(m) + 'เลเวลสูงสุดแล้ว (Lv.50)'); return; }
+    if (m.level >= levelCap(m)) { await say(nm(m) + 'เลเวลสูงสุดแล้ว (Lv.' + levelCap(m) + ')' + ((m.awaken || 0) < AWAKEN_MAX ? '\nปลุกพลังเพื่อเพิ่มเลเวลสูงสุดได้' : '')); return; }
     if (!G.bag[id]) { await say('ไม่มี' + it.name + '\nซื้อได้ที่ร้านค้า ขวดละ ' + it.price + ' ทอง'); return; }
     if (!(await yesNo('ใช้' + it.name + 'กับ' + nm(m) + 'ไหม?\n(มีอยู่ ' + G.bag[id] + ' ขวด)'))) return;
     G.bag[id]--;
@@ -1753,7 +1791,7 @@
     AUDIO.sfx('heal');
     await say(nm(m) + 'ดื่ม' + it.name + '\nได้รับค่าประสบการณ์ ' + XP_POTION_EXP + ' แต้ม!');
     const from = m.level;
-    while (m.level < 50 && m.exp >= expAt(m.level + 1)) {
+    while (m.level < levelCap(m) && m.exp >= expAt(m.level + 1)) {
       const before = stats(m).hp;
       m.level++;
       if (m.hp > 0) m.hp = Math.min(stats(m).hp, m.hp + stats(m).hp - before);
@@ -1762,6 +1800,7 @@
         await learnMove(m, mv);
       }
     }
+    if (m.level >= levelCap(m)) m.exp = expAt(m.level);
     if (m.level > from) { AUDIO.sfx('levelup'); await say(nm(m) + 'เลเวลอัปจาก Lv.' + from + ' เป็น Lv.' + m.level + '!'); }
     else await say('อีกนิดเดียวจะเลเวลอัปแล้ว');
     if (canEvolve(m)) await say(nm(m) + 'พร้อมวิวัฒนาการแล้ว!\nจะวิวัฒนาการหลังการต่อสู้ครั้งถัดไป');
@@ -1773,22 +1812,27 @@
     await say(hello);
     let at = 0;
     for (;;) {
-      const stock = SHOP_STOCK.filter((id) => id === 'xp' || !ITEMS[id].need || G.flags[ITEMS[id].need]);
-      const xpHeld = xpIds().reduce((n, id) => n + G.bag[id], 0);
-      const opts = stock.map((id) => id === 'xp'
-        ? { label: 'น้ำยาค่าประสบการณ์ (แยกตามธาตุ)', right: XP_POTION_PRICE + ' ทอง',
-            sub: '+' + XP_POTION_EXP + ' EXP ใช้กับมอนสเตอร์ธาตุเดียวกัน  (มีอยู่ ' + xpHeld + ')' }
+      const GROUPS = {
+        xp: { label: 'น้ำยาค่าประสบการณ์ (แยกตามธาตุ)', price: XP_POTION_PRICE, title: 'น้ำยา EXP ธาตุไหน?', short: 'น้ำยา',
+              sub: '+' + XP_POTION_EXP + ' EXP ใช้กับมอนสเตอร์ธาตุเดียวกัน' },
+        awaken: { label: 'หินปลุกพลัง (แยกตามธาตุ)', price: AWAKEN_STONE_PRICE, title: 'หินปลุกพลังธาตุไหน?', short: 'หิน',
+                  sub: 'ปลุกพลังมอนสเตอร์ Lv.50 ให้เลเวลสูงสุดเพิ่มขึ้น' },
+      };
+      const stock = SHOP_STOCK.filter((id) => GROUPS[id] || !ITEMS[id].need || G.flags[ITEMS[id].need]);
+      const opts = stock.map((id) => GROUPS[id]
+        ? { label: GROUPS[id].label, right: GROUPS[id].price + ' ทอง',
+            sub: GROUPS[id].sub + '  (มีอยู่ ' + kindIds(id).reduce((n, x) => n + G.bag[x], 0) + ')' }
         : { label: ITEMS[id].name, right: ITEMS[id].price + ' ทอง', sub: ITEMS[id].desc + '  (มีอยู่ ' + G.bag[id] + ')' });
-      const i = await choose(opts, { x: 40, y: 8, w: 400, rowH: 34, cancellable: true, start: at,
+      const i = await choose(opts, { x: 40, y: 8, w: 400, rowH: stock.length > 7 ? 30 : 34, cancellable: true, start: at,
         title: 'ร้านค้า  เลือกของที่จะซื้อ', footer: 'เหรียญทองของคุณ : ' + G.gold + ' ทอง' });
       if (i < 0) break;
       at = i;
       let id = stock[i];
-      if (id === 'xp') {                   // which type of experience potion
-        const ids = xpIds();
-        const t = await choose(ids.map((x) => ({ label: 'น้ำยา', badge: ITEMS[x].type,
+      if (GROUPS[id]) {                    // a row of items by type: which type?
+        const g = GROUPS[id], ids = kindIds(id);
+        const t = await choose(ids.map((x) => ({ label: g.short, badge: ITEMS[x].type,
           right: 'มี ' + G.bag[x] })), { x: 120, y: 30, w: 240, cols: 2, rowH: 28, cancellable: true,
-          title: 'น้ำยา EXP ธาตุไหน?', footer: XP_POTION_PRICE + ' ทอง / ขวด   (มี ' + G.gold + ' ทอง)' });
+          title: g.title, footer: g.price + ' ทอง / ชิ้น   (มี ' + G.gold + ' ทอง)' });
         if (t < 0) continue;
         id = ids[t];
       }
@@ -2736,7 +2780,7 @@
     let at = 0;
     for (;;) {
       const opts = G.party.map((m) => ({
-        label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level, badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] }));
+        label: nm(m) + ' ' + rarityOf(m.sp).stars + '  Lv.' + m.level + (m.awaken ? ' ⚡' + m.awaken : ''), badge: SPECIES[m.sp].type, hp: [m.hp, stats(m).hp] }));
       opts.push({ label: 'เมนูอื่น ๆ' + (dailyReady() ? '  ✦' : ''), sub: 'สมุดมอนสเตอร์ · ภารกิจรายวัน · ตารางแพ้ธาตุ · ออนไลน์ / อันดับ' });
       const i = await choose(opts, {
         x: 50, y: 24, w: 380, rowH: 30, cancellable: true, start: at,
@@ -2772,10 +2816,12 @@
       const m = G.party[i];
       ui.card = m;                         // the monster's information card
       const xpId = 'xp_' + SPECIES[m.sp].type, xpN = ITEMS[xpId] ? G.bag[xpId] : 0;
-      const pick = await choose(['ตั้งเป็นตัวนำ', 'ชื่อเล่น', { label: 'น้ำยา EXP x' + xpN, disabled: !xpN || m.level >= 50 }, 'กลับ'],
-        { x: 46, y: 262, w: 388, cols: 4, rowH: 24, cancellable: true });
+      const pick = await choose(['ตั้งเป็นตัวนำ', 'ชื่อเล่น', { label: 'น้ำยา EXP x' + xpN, disabled: !xpN || m.level >= levelCap(m) },
+        { label: 'ปลุกพลัง' + (m.awaken ? ' (ขั้น ' + m.awaken + ')' : ''), disabled: m.level < 50 }, 'กลับ'],
+        { x: 46, y: 256, w: 388, cols: 3, rowH: 22, cancellable: true });
       ui.card = null;
       if (pick === 2) { await useXpPotion(m); continue; }
+      if (pick === 3) { await awakenMon(m); continue; }
       if (pick === 1) {
         const before = nm(m);
         if (await askNick(m)) await say(m.nick ? before + ' มีชื่อเล่นว่า ' + m.nick + ' แล้ว' : 'ลบชื่อเล่นแล้ว กลับไปเรียกว่า ' + nm(m));
@@ -2990,7 +3036,7 @@
     // gets half, so monsters on the bench grow too.
     async function shareExp(foe, mult = 1) {
       await gainExp(bt.me, expFor(foe, bt.me) * mult);
-      const rest = G.party.filter((m) => m !== bt.me && m.hp > 0 && m.level < 50);
+      const rest = G.party.filter((m) => m !== bt.me && m.hp > 0 && m.level < levelCap(m));
       if (!rest.length) return;
       await say('มอนสเตอร์ตัวอื่นในทีมได้รับค่าประสบการณ์ครึ่งหนึ่งด้วย');
       for (const m of rest) await gainExp(m, Math.floor(expFor(foe, m) * mult / 2), true);
@@ -2998,7 +3044,7 @@
     async function gainExp(m, amount, quiet) {
       m.exp += amount;
       if (!quiet) await say(nm(m) + 'ได้รับค่าประสบการณ์ ' + amount + ' แต้ม');
-      while (m.level < 50 && m.exp >= expAt(m.level + 1)) {
+      while (m.level < levelCap(m) && m.exp >= expAt(m.level + 1)) {
         m.level++;
         m.hp = stats(m).hp;               // a level up restores all hit points
         if (m === bt.me) bt.hp.me = m.hp;
@@ -3008,6 +3054,7 @@
           if (lv === m.level && !m.moves.includes(mv)) await learnMove(m, mv);
         }
       }
+      if (m.level >= levelCap(m)) m.exp = expAt(m.level);   // experience stops at the level cap
       const evo = SPECIES[m.sp].evolve;
       if (canEvolve(m) && !bt.evolving.includes(m)) bt.evolving.push(m);
       else if (evo && evo.item && m.level === evo.level && !bt.evolving.includes(m)) {
@@ -3697,12 +3744,14 @@
     ctx.imageSmoothingEnabled = false;
     if (hasAura(m.sp)) drawAura(ctx, m.sp, im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
     ctx.drawImage(im, 102 - im.width * k / 2, 122 - im.height * k, im.width * k, im.height * k);
-    setFont(12); const lvW = ctx.measureText('Lv.' + m.level).width;
+    const lvText = 'Lv.' + m.level + (m.awaken || m.level >= 50 ? '/' + levelCap(m) : '');
+    setFont(12); const lvW = ctx.measureText(lvText).width;
     setFont(10, true); const badgeW = ctx.measureText(TYPES[sp.type].name).width + 10;
     const cardName = fitText((m.shiny ? '✦ ' : '') + (m.nick ? m.nick + ' (' + sp.name + ')' : sp.name), 428 - 164 - lvW - badgeW - 16, 15, true, 11);
     text(cardName.s, 164, 42, cardName.px, '#2b2420', 'left', true);
     badge(sp.type, 170 + ctx.measureText(cardName.s).width, 40);
-    text('Lv.' + m.level, 428, 42, 12, '#5a5048', 'right');
+    text(lvText, 428, 42, 12, '#5a5048', 'right');
+    if (m.awaken) text('⚡ ปลุกพลังขั้น ' + m.awaken, 428, 146, 12, '#c0442f', 'right', true);
     const tier = rarityOf(m.sp);
     text(tier.name + ' ' + tier.stars, 428, 121, 11, tier.color, 'right', true);
     text('HP', 164, 61, 9, '#c0442f', 'left', true);
