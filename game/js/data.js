@@ -699,7 +699,16 @@ for (const t of Object.keys(TYPES)) {
   ITEMS['xp_' + t] = { name: 'น้ำยา EXP ธาตุ' + TYPES[t].name, kind: 'xp', type: t, price: XP_POTION_PRICE,
     desc: 'ให้ค่าประสบการณ์ ' + XP_POTION_EXP + ' แต้ม กับมอนสเตอร์ธาตุ' + TYPES[t].name + 'เท่านั้น' };
 }
-const SHOP_STOCK = ['capsule', 'capsule_gold', 'potion', 'potion_plus', 'xp', 'stone_rock', 'stone_water'];
+// Awakening stones, one for each type: "awk_fire", ... A monster at Lv.50 can be awakened three
+// times (stage 1, 2, 3), raising its level cap to 60, 70 and 80. Each stage takes another monster
+// of the same kind (the same evolution line) and AWAKEN_STONES[stage - 1] stones of its type.
+const AWAKEN_MAX = 3, AWAKEN_STONES = [1, 2, 3], AWAKEN_STONE_PRICE = 3000;
+for (const t of Object.keys(TYPES)) {
+  if (TYPES[t].hidden) continue;
+  ITEMS['awk_' + t] = { name: 'หินปลุกพลังธาตุ' + TYPES[t].name, kind: 'awaken', type: t, price: AWAKEN_STONE_PRICE,
+    desc: 'ใช้ปลุกพลังมอนสเตอร์ธาตุ' + TYPES[t].name + ' Lv.50 ขึ้นไป' };
+}
+const SHOP_STOCK = ['capsule', 'capsule_gold', 'potion', 'potion_plus', 'xp', 'awaken', 'stone_rock', 'stone_water'];
 const GYM_STONES = 3;      // stones each gym leader gives
 // Gold: a new game starts with GOLD_START; old saves without gold get the same amount.
 // Beating a wild monster pays its level x GOLD_WILD; beating a trainer pays the sum of the
